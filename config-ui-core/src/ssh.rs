@@ -205,6 +205,18 @@ pub fn emit_ssh_domains(conns: &[SshConnection]) -> String {
     out
 }
 
+/// PowerShell 菜单项的 Lua args 文本：starship 就位时带
+/// `-NoExit -Command <init powershell>`（与首启模板 `default_prog` 同源，
+/// 见 `config::pwsh_launch_args`）；否则保持裸交互 `{pwsh, '-NoLogo'}`。
+/// 命令串由 config crate 统一提供，保持纯 ASCII（中文 exe 目录经 ConPTY 会乱码）。
+fn ps_menu_args(pwsh: &str, starship: bool) -> String {
+    let items: Vec<String> = config::pwsh_launch_args(pwsh, starship)
+        .iter()
+        .map(|arg| quote(arg))
+        .collect();
+    format!("{{{}}}", items.join(", "))
+}
+
 /// 发射 `config.launch_menu`：四项本地 shell（CMD / PowerShell / 管理员CMD / 管理员PowerShell，
 /// 后两项用 elevate=true 由提权的新 GUI 实例运行，UAC 授权后生效），再为每个 SSH 连接
 /// 生成对应条目。保存时无条件重写，保证菜单与连接列表同步。
@@ -212,13 +224,23 @@ pub fn emit_ssh_domains(conns: &[SshConnection]) -> String {
 /// 可执行文件路径发到远端执行；提权两项保持不设 domain，见下方注释。
 /// `default_prog` 为当前配置快照的默认程序（探测 pwsh 的最终证据，见 resolve_pwsh）。
 pub fn emit_launch_menu(conns: &[SshConnection], default_prog: Option<&[String]>) -> String {
+    emit_launch_menu_inner(conns, default_prog, config::local_starship_available())
+}
+
+/// `starship` 参数显式传入，便于在没有真实安装位的测试环境覆盖两条分支。
+fn emit_launch_menu_inner(
+    conns: &[SshConnection],
+    default_prog: Option<&[String]>,
+    starship: bool,
+) -> String {
     // PowerShell 菜单项与默认 shell 保持一致：探测到 pwsh 7 时用其绝对路径
-    // （含 -NoLogo），否则回退 powershell.exe（PS 5.1）。必须是绝对路径——
-    // 此前发射裸名 pwsh.exe，绿色版安装（不在 PATH）下选菜单项即启动失败。
+    // （含 -NoLogo）；starship 资源随包就位时追加 -NoExit -Command 初始化。
+    // 必须是绝对路径——此前发射裸名 pwsh.exe，绿色版安装（不在 PATH）下
+    // 选菜单项即启动失败。
     let (ps_label, ps_args, ps_admin_label) = match resolve_pwsh(default_prog) {
         Some(pwsh) => (
             "新PowerShell 7窗口",
-            format!("{{{}, '-NoLogo'}}", quote(&pwsh)),
+            ps_menu_args(&pwsh, starship),
             "新管理员PowerShell 7窗口",
         ),
         None => (
@@ -672,6 +694,72 @@ mod tests {
             assert!(
                 !lua.contains("args={'pwsh.exe'"),
                 "绝不能发射裸名 pwsh.exe：{lua}"
+            );
+        }
+    }
+
+    #[test]
+    fn ps_menu_args_switch_follows_starship_availability() {
+        let pwsh = r"X:\Tools\PowerShell\7\pwsh.exe";
+        // 无 starship：保持沿用多年的裸交互参数，不改变现有行为
+        assert_eq!(
+            ps_menu_args(pwsh, false),
+            r"{'X:\\Tools\\PowerShell\\7\\pwsh.exe', '-NoLogo'}"
+        );
+        // 有 starship：追加 -NoExit / -Command，且命令串必须是纯 ASCII
+        let with_starship = ps_menu_args(pwsh, true);
+        for flag in ["'-NoLogo'", "'-NoExit'", "'-Command'"] {
+            assert!(with_starship.contains(flag), "缺少 {flag}：{with_starship}");
+        }
+        assert!(with_starship.contains("init powershell"), "{with_starship}");
+        assert!(
+            config::PWSH_STARSHIP_CMD.is_ascii(),
+            "starship 命令串必须纯 ASCII（中文 exe 目录经 ConPTY 会乱码）"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn launch_menu_save_keeps_starship_args_for_both_pwsh_entries() {
+        // 回归：配置界面保存时整文件重写 launch_menu。旧发射器只写
+        // `{pwsh, '-NoLogo'}`，用户手写给 PowerShell 接的 starship 参数会在
+        // 一次「保存」后被静默抹掉。现在必须按 starship 可用性原样补回。
+        let prog: Vec<String> = vec![r"X:\nonexistent\pwsh.exe".into(), "-NoLogo".into()];
+        let lua = emit_launch_menu_inner(&[], Some(&prog), true);
+        assert_eq!(
+            lua.matches("init powershell").count(),
+            2,
+            "普通项与提权项都要带 starship：{lua}"
+        );
+        assert_eq!(lua.matches("'-NoExit'").count(), 2, "{lua}");
+
+        // 发射文本必须能被真实加载链读回：命令串里的引号/反斜杠转义
+        // 一旦出错会令整份 orca-config.lua 加载失败（比丢参数更严重）。
+        let src = format!(
+            "local wezterm = require 'wezterm'\nlocal config = wezterm.config_builder()\n\n{lua}return config\n"
+        );
+        let loaded = crate::load::load_from_source(&src, std::path::Path::new("t.lua")).unwrap();
+        let snap = crate::load::config_to_json(&loaded.config);
+        let menu = snap
+            .get("launch_menu")
+            .and_then(|v| v.as_array())
+            .expect("launch_menu 应可读回");
+        assert_eq!(menu.len(), 4, "{menu:?}");
+        // 顺序：CMD=0、PowerShell=1、管理员CMD=2、管理员PowerShell=3
+        for idx in [1, 3] {
+            let args = menu[idx]
+                .get("args")
+                .and_then(|v| v.as_array())
+                .expect("args 应可读回");
+            assert_eq!(args.len(), 5, "{args:?}");
+            assert_eq!(args[2].as_str(), Some("-NoExit"), "{args:?}");
+            assert_eq!(args[3].as_str(), Some("-Command"), "{args:?}");
+            assert!(
+                args[4]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains("init powershell"),
+                "{args:?}"
             );
         }
     }

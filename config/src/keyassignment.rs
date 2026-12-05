@@ -207,6 +207,11 @@ pub struct SpawnCommand {
     /// 受此限制），因此提权会话必须由提权进程自己创建。
     #[dynamic(default)]
     pub elevate: bool,
+
+    /// 从启动菜单打开时，用作标签页标题前缀的短标签（在标签栏显示为
+    /// `[前缀] 标题`）。留空则由 `label` 自动推导，见
+    /// `SpawnCommand::resolved_tab_title_prefix`。
+    pub tab_title_prefix: Option<String>,
 }
 impl_lua_conversion_dynamic!(SpawnCommand);
 
@@ -260,6 +265,18 @@ impl SpawnCommand {
         }
     }
 
+    /// 解析得到的标签页标题前缀（`[前缀]` 中括号内的文本）。
+    /// 优先用显式 `tab_title_prefix`，否则从 `label` 推导。
+    pub fn resolved_tab_title_prefix(&self) -> Option<String> {
+        if let Some(prefix) = self.tab_title_prefix.as_deref() {
+            let prefix = prefix.trim();
+            if !prefix.is_empty() {
+                return Some(prefix.to_string());
+            }
+        }
+        self.label.as_deref().and_then(derive_tab_title_prefix)
+    }
+
     pub fn from_command_builder(cmd: &CommandBuilder) -> anyhow::Result<Self> {
         let mut args = vec![];
         let mut set_environment_variables = HashMap::new();
@@ -285,8 +302,76 @@ impl SpawnCommand {
             cwd,
             position: None,
             elevate: false,
+            tab_title_prefix: None,
         })
     }
+}
+
+/// 从启动菜单项的 `label` 推导标签页标题前缀（不含方括号）。
+/// 支持本项目的常见中文菜单命名：
+/// - `新CMD窗口` → `CMD`
+/// - `新PowerShell 7窗口` → `PowerShell`
+/// - `新管理员CMD窗口` → `Admin CMD`
+/// - `新管理员PowerShell 7窗口` → `Admin PowerShell`
+/// - `SSH连接（主机）` / `SSH连接(主机)` → `SSH:主机`
+/// 其它无法识别或明显过长的标签返回 None（不加前缀）。
+pub fn derive_tab_title_prefix(label: &str) -> Option<String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return None;
+    }
+
+    // SSH 连接（主机名）：`SSH连接（主机）` 或 `SSH连接(主机)` → `SSH:主机`
+    for (open, close) in [('（', '）'), ('(', ')')] {
+        if let Some(rest) = label.strip_prefix("SSH连接") {
+            let rest = rest.trim_start();
+            if let Some(inner) = rest.strip_prefix(open).and_then(|r| r.strip_suffix(close)) {
+                let host = inner.trim();
+                if !host.is_empty() {
+                    return Some(format!("SSH:{host}"));
+                }
+            }
+        }
+    }
+
+    // 本地 shell：先去掉「新管理员 / 新」前缀，再去掉「窗口」后缀
+    let mut s = label;
+    let is_admin = if let Some(rest) = s.strip_prefix("新管理员") {
+        s = rest;
+        true
+    } else if let Some(rest) = s.strip_prefix("新") {
+        s = rest;
+        false
+    } else {
+        false
+    };
+    if let Some(rest) = s.strip_suffix("窗口") {
+        s = rest;
+    }
+
+    let mut s = s.trim();
+    if s.is_empty() {
+        return None;
+    }
+
+    // 归一化常见 shell 名（并去掉 PowerShell 的版本号，如「PowerShell 7」）
+    let lower = s.to_ascii_lowercase();
+    if lower == "cmd" {
+        s = "CMD";
+    } else if lower.starts_with("powershell") || lower.starts_with("pwsh") {
+        s = "PowerShell";
+    }
+
+    // 前缀过长则不强行套用，避免标签栏被挤爆
+    let prefix = if is_admin {
+        format!("Admin {s}")
+    } else {
+        s.to_string()
+    };
+    if prefix.chars().count() > 24 {
+        return None;
+    }
+    Some(prefix)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, FromDynamic, ToDynamic)]
@@ -760,4 +845,38 @@ pub struct KeyTables {
 #[derive(Debug, Clone, PartialEq)]
 pub struct KeyTableEntry {
     pub action: KeyAssignment,
+}
+
+#[cfg(test)]
+mod tab_title_prefix_tests {
+    use super::derive_tab_title_prefix;
+
+    #[test]
+    fn maps_launch_menu_labels_to_short_prefixes() {
+        assert_eq!(derive_tab_title_prefix("新CMD窗口"), Some("CMD".to_string()));
+        assert_eq!(
+            derive_tab_title_prefix("新 PowerShell 7窗口"),
+            Some("PowerShell".to_string())
+        );
+        assert_eq!(
+            derive_tab_title_prefix("新管理员CMD窗口"),
+            Some("Admin CMD".to_string())
+        );
+        assert_eq!(
+            derive_tab_title_prefix("新管理员PowerShell 7窗口"),
+            Some("Admin PowerShell".to_string())
+        );
+        assert_eq!(
+            derive_tab_title_prefix("SSH连接（Fedora-kde）"),
+            Some("SSH:Fedora-kde".to_string())
+        );
+        assert_eq!(
+            derive_tab_title_prefix("SSH连接（MSI）"),
+            Some("SSH:MSI".to_string())
+        );
+        assert_eq!(
+            derive_tab_title_prefix("SSH连接（Fedora-ws45）"),
+            Some("SSH:Fedora-ws45".to_string())
+        );
+    }
 }

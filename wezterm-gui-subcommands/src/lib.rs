@@ -106,6 +106,10 @@ pub struct StartCommand {
     /// as if it were a login shell. [aliases: -e]
     #[arg(value_parser, value_hint=ValueHint::CommandWithArguments, num_args=1..)]
     pub prog: Vec<OsString>,
+
+    /// 从启动菜单打开时用于标签页标题前缀的短标签（内部使用，不对外暴露）。
+    #[arg(long = "tab-title-prefix", hide = true)]
+    pub tab_title_prefix: Option<String>,
 }
 
 #[derive(Debug, Parser, Clone)]

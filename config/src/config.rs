@@ -1174,11 +1174,17 @@ return config
     }
 
     /// 默认 shell 的 Lua 参数列表内容（default_prog 与 launch_menu 共用）：
-    /// 探测到 pwsh 7 用其绝对路径 + -NoLogo，否则回退系统自带的 powershell.exe
-    /// （PS 5.1，裸名安全）。运行时解析而非把安装位硬编码进模板。
+    /// 探测到 pwsh 7 用其绝对路径；starship 资源随包就位时追加
+    /// `-NoExit -Command <init powershell>`，否则保持裸交互。
+    /// 未探测到 pwsh 时回退系统自带的 powershell.exe（PS 5.1，裸名安全）。
+    /// 运行时解析而非把安装位硬编码进模板。
     fn default_pwsh_args_lua() -> String {
         match windows_pwsh_path() {
-            Some(pwsh) => format!("'{}', '-NoLogo'", Self::lua_quote(&pwsh)),
+            Some(pwsh) => pwsh_launch_args(&pwsh, local_starship_available())
+                .iter()
+                .map(|arg| format!("'{}'", Self::lua_quote(arg)))
+                .collect::<Vec<_>>()
+                .join(", "),
             None => "'powershell.exe'".to_string(),
         }
     }
@@ -2085,6 +2091,48 @@ pub fn windows_pwsh_path() -> Option<String> {
         .map(|c| c.to_string_lossy().into_owned())
 }
 
+/// 本机 starship 的 PowerShell 初始化命令串（纯 ASCII，不含绝对路径）。
+///
+/// 与随包配置 `dist/Win/orca-config.lua` 的 `pwsh_starship_cmd` 保持一致。
+/// 刻意不把 exe 目录写进命令：目录含中文时，经 ConPTY 传给 pwsh 的命令行
+/// 会按 ANSI 解码成乱码（如「备份勿删」→「澶囦唤鍕垮垹」）；路径改由 pwsh
+/// 运行时读取 `WEZTERM_EXECUTABLE_DIR` 现拼。
+pub const PWSH_STARSHIP_CMD: &str = r#"$d = $env:WEZTERM_EXECUTABLE_DIR; if (-not $d) { $d = Split-Path -Parent $env:WEZTERM_EXECUTABLE }; $sd = Join-Path $d 'starship\'; $env:STARSHIP_CONFIG = Join-Path $sd 'starship.toml'; $env:STARSHIP_CACHE = Join-Path $sd 'starship-cache'; Invoke-Expression (& (Join-Path $sd 'starship.exe') init powershell | Out-String)"#;
+
+/// 本机 `<exe目录>\starship\starship.exe` 是否随包就位（便携包开箱即用）。
+///
+/// 兼容两种取目录方式：当前进程 exe 所在目录（GUI / 配置界面通常都与
+/// starship\ 同目录）与终端进程导出的 `WEZTERM_EXECUTABLE_DIR`，任一命中
+/// 即启用；配置界面被别处拉起时也能跟随终端的安装位。
+pub fn local_starship_available() -> bool {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.to_path_buf()));
+    let env_dir = std::env::var_os("WEZTERM_EXECUTABLE_DIR").map(std::path::PathBuf::from);
+    exe_dir
+        .into_iter()
+        .chain(env_dir)
+        .any(|dir| starship_available_in(&dir))
+}
+
+/// 纯路径判定（便于用临时目录做单测，不依赖真实安装位）。
+pub fn starship_available_in(exe_dir: &std::path::Path) -> bool {
+    exe_dir.join("starship").join("starship.exe").is_file()
+}
+
+/// PowerShell 启动参数（首启模板、配置界面发射器共用，避免两处开关漂移）：
+/// 基础是 `pwsh.exe -NoLogo`；starship 就位时追加 `-NoExit -Command <init>`。
+/// `-NoExit` 不可省：带 `-Command` 时 pwsh 执行完即退出，标签页会直接关闭。
+pub fn pwsh_launch_args(pwsh: &str, starship: bool) -> Vec<String> {
+    let mut args = vec![pwsh.to_string(), "-NoLogo".to_string()];
+    if starship {
+        args.push("-NoExit".to_string());
+        args.push("-Command".to_string());
+        args.push(PWSH_STARSHIP_CMD.to_string());
+    }
+    args
+}
+
 // Coupled with term/src/config.rs:TerminalConfiguration::unicode_version
 fn default_unicode_version() -> u8 {
     9
@@ -2492,4 +2540,44 @@ fn default_macos_forward_mods() -> Modifiers {
 
 fn default_colr_rasterizer() -> FontRasterizerSelection {
     FontRasterizerSelection::Harfbuzz
+}
+
+#[cfg(test)]
+mod orca_starship_tests {
+    use super::*;
+
+    /// 回归：starship 可用性只看 `<exe目录>\starship\starship.exe` 是否就位，
+    /// 不看 PATH——便携包开箱即用，dev 构建没有该目录时保持裸 pwsh。
+    #[test]
+    fn starship_available_requires_binary_under_exe_dir() {
+        let dir = std::env::temp_dir().join(format!(
+            "orcaterm-starship-test-{}-{}",
+            std::process::id(),
+            line!()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!starship_available_in(&dir), "空目录不应判定为可用");
+        std::fs::create_dir_all(dir.join("starship")).unwrap();
+        std::fs::write(dir.join("starship").join("starship.exe"), b"stub").unwrap();
+        assert!(starship_available_in(&dir), "starship.exe 就位即应判定可用");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pwsh_launch_args_only_adds_starship_when_available() {
+        let plain = pwsh_launch_args("pwsh.exe", false);
+        assert_eq!(plain, ["pwsh.exe", "-NoLogo"]);
+        let star = pwsh_launch_args("pwsh.exe", true);
+        assert_eq!(&star[..2], ["pwsh.exe", "-NoLogo"]);
+        assert_eq!(star[2], "-NoExit");
+        assert_eq!(star[3], "-Command");
+        assert_eq!(star[4], PWSH_STARSHIP_CMD);
+        // 命令串必须纯 ASCII：含中文 exe 目录时经 ConPTY 会解码成乱码
+        assert!(PWSH_STARSHIP_CMD.is_ascii());
+        assert!(PWSH_STARSHIP_CMD.contains("init powershell"));
+        assert!(
+            PWSH_STARSHIP_CMD.contains("WEZTERM_EXECUTABLE_DIR"),
+            "安装位必须由 pwsh 运行时从环境变量现拼，不能写死"
+        );
+    }
 }

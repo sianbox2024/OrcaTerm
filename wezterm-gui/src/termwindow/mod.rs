@@ -397,6 +397,8 @@ pub struct TabInformation {
     pub active_pane: Option<PaneInformation>,
     pub window_id: MuxWindowId,
     pub tab_title: String,
+    /// 从启动菜单打开时记录的短前缀，标签栏渲染为 `[前缀] 标题`。
+    pub title_prefix: Option<String>,
 }
 
 impl UserData for TabInformation {
@@ -426,6 +428,7 @@ impl UserData for TabInformation {
         });
         fields.add_field_method_get("window_id", |_, this| Ok(this.window_id));
         fields.add_field_method_get("tab_title", |_, this| Ok(this.tab_title.clone()));
+        fields.add_field_method_get("title_prefix", |_, this| Ok(this.title_prefix.clone()));
         fields.add_field_method_get("window_title", |_, this| {
             let mux = Mux::get();
             let window = mux.get_window(this.window_id).ok_or_else(|| {
@@ -3989,6 +3992,7 @@ impl TermWindow {
                         .unwrap_or(false),
                     window_id: self.mux_window_id,
                     tab_title: tab.get_title(),
+                    title_prefix: tab.get_title_prefix(),
                     active_pane: panes
                         .iter()
                         .find(|p| p.is_active)

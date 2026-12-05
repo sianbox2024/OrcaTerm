@@ -335,6 +335,7 @@ impl LocalDomain {
                 cwd,
                 position: None,
                 elevate: false,
+                tab_title_prefix: None,
             };
 
             let spawn_command = config::with_lua_config_on_main_thread(|lua| async {

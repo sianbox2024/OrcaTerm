@@ -45,6 +45,8 @@ struct TabInner {
     active: usize,
     zoomed: Option<Arc<dyn Pane>>,
     title: String,
+    /// 从启动菜单打开时用于标签页标题的短前缀（标签栏显示为 `[前缀] 标题`）。
+    title_prefix: Option<String>,
     recency: Recency,
 }
 
@@ -533,6 +535,25 @@ impl Tab {
         }
     }
 
+    /// 从启动菜单打开时记录的标签页标题短前缀（不含方括号）。
+    pub fn get_title_prefix(&self) -> Option<String> {
+        self.inner.lock().title_prefix.clone()
+    }
+
+    pub fn set_title_prefix(&self, prefix: Option<String>) {
+        let mut inner = self.inner.lock();
+        if inner.title_prefix != prefix {
+            inner.title_prefix = prefix;
+            let title = inner.title.clone();
+            let tab_id = inner.id;
+            drop(inner);
+            // 通知前端重绘标签栏（借用 TabTitleChanged 触发 update_title）
+            Mux::try_get().map(|mux| {
+                mux.notify(MuxNotification::TabTitleChanged { tab_id, title })
+            });
+        }
+    }
+
     /// Called by the multiplexer client when building a local tab to
     /// mirror a remote tab.  The supplied `root` is the information
     /// about our counterpart in the remote server.
@@ -763,6 +784,7 @@ impl TabInner {
             active: 0,
             zoomed: None,
             title: String::new(),
+            title_prefix: None,
             recency: Recency::default(),
         }
     }

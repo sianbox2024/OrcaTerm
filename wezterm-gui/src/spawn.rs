@@ -121,6 +121,9 @@ pub async fn spawn_command_internal(
 
     let workspace = mux.active_workspace().clone();
 
+    // 在 move 出 spawn 的字段之前先算好标签前缀（borrow 整条命令）。
+    let title_prefix = spawn.resolved_tab_title_prefix();
+
     match spawn_where {
         SpawnWhere::SplitPane(direction) => {
             let src_window_id = match src_window_id {
@@ -152,7 +155,7 @@ pub async fn spawn_command_internal(
             }
         }
         _ => {
-            let (_tab, pane, window_id) = mux
+            let (tab, pane, window_id) = mux
                 .spawn_tab_or_window(
                     match spawn_where {
                         SpawnWhere::NewWindow => None,
@@ -168,6 +171,12 @@ pub async fn spawn_command_internal(
                 )
                 .await
                 .context("spawn_tab_or_window")?;
+
+            // 从启动菜单项打开的标签，记录其菜单标题推导出的短前缀，
+            // 在标签栏渲染为 `[前缀] 标题`（见 tabbar 的 compute_tab_title）。
+            if let Some(prefix) = title_prefix {
+                tab.set_title_prefix(Some(prefix));
+            }
 
             // If it was created in this window, it copies our handlers.
             // Otherwise, we'll pick them up when we later respond to
@@ -206,6 +215,14 @@ fn spawn_elevated_instance(spawn: &SpawnCommand) -> anyhow::Result<()> {
     };
 
     let mut params = String::from("start --always-new-process");
+    // 把菜单标题推导出的标签前缀传给新的管理员实例，让它的首个标签
+    // 也能显示 `[Admin CMD]` / `[Admin PowerShell]` 之类的前缀。
+    if let Some(prefix) = spawn.resolved_tab_title_prefix() {
+        params.push_str(" --tab-title-prefix ");
+        params.push('"');
+        params.push_str(&prefix.replace('"', "\\\""));
+        params.push('"');
+    }
     if let Some(args) = &spawn.args {
         if !args.is_empty() {
             // 参数中可能含空格，统一加引号（Windows 命令行引号规则）

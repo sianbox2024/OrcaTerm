@@ -286,6 +286,7 @@ async fn spawn_tab_in_domain_if_mux_is_empty(
     is_connecting: bool,
     domain: Option<Arc<dyn Domain>>,
     workspace: Option<String>,
+    tab_title_prefix: Option<String>,
 ) -> anyhow::Result<()> {
     let mux = Mux::get();
 
@@ -320,6 +321,9 @@ async fn spawn_tab_in_domain_if_mux_is_empty(
         let dpi = config.dpi.unwrap_or_else(|| ::window::default_dpi());
         let size = config.initial_size(dpi as u32, Some(cell_pixel_dims(&config, dpi)?));
         let tab = domain.spawn(size, cmd, None, window_id).await?;
+        if let Some(prefix) = tab_title_prefix.clone() {
+            tab.set_title_prefix(Some(prefix));
+        }
         trigger_and_log_gui_attached(MuxDomain(domain.domain_id())).await;
 
         let _config_subscription = config::subscribe_to_config_reload(move || {
@@ -375,7 +379,7 @@ async fn spawn_tab_in_domain_if_mux_is_empty(
     });
 
     let dpi = config.dpi.unwrap_or_else(|| ::window::default_dpi());
-    let _tab = domain
+    let tab = domain
         .spawn(
             config.initial_size(dpi as u32, Some(cell_pixel_dims(&config, dpi)?)),
             cmd,
@@ -383,6 +387,9 @@ async fn spawn_tab_in_domain_if_mux_is_empty(
             window_id,
         )
         .await?;
+    if let Some(prefix) = tab_title_prefix {
+        tab.set_title_prefix(Some(prefix));
+    }
     trigger_and_log_gui_attached(MuxDomain(domain.domain_id())).await;
     Ok(())
 }
@@ -533,7 +540,14 @@ async fn async_run_terminal_gui(
             trigger_and_log_gui_attached(MuxDomain(domain.domain_id())).await;
         }
     }
-    spawn_tab_in_domain_if_mux_is_empty(cmd, is_connecting, domain, opts.workspace).await
+    spawn_tab_in_domain_if_mux_is_empty(
+        cmd,
+        is_connecting,
+        domain,
+        opts.workspace,
+        opts.tab_title_prefix,
+    )
+    .await
 }
 
 #[derive(Debug)]
@@ -1318,6 +1332,7 @@ fn run() -> anyhow::Result<()> {
                 _cmd: false,
                 no_auto_connect: false,
                 cwd: None,
+                tab_title_prefix: None,
             },
             Some(connect.domain_name),
         ),

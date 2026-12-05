@@ -241,9 +241,7 @@ fn compute_tab_title(
     hover: bool,
     tab_max_width: usize,
 ) -> TitleText {
-    let title = call_format_tab_title(tab, tab_info, pane_info, config, hover, tab_max_width);
-
-    match title {
+    let mut title = match call_format_tab_title(tab, tab_info, pane_info, config, hover, tab_max_width) {
         Some(title) => title,
         None => {
             let mut items = vec![];
@@ -330,7 +328,36 @@ fn compute_tab_title(
                 has_indeterminate,
             }
         }
+    };
+
+    // 从启动菜单打开时，标题前缀显示为 `[前缀]`（并入首个 Text 片段，
+    // 以便继承紧随其后的着色，如当前标签的高亮背景）。
+    if let Some(prefix) = tab
+        .title_prefix
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let inserted = if let Some(FormatItem::Text(text)) = title
+            .items
+            .iter_mut()
+            .find(|item| matches!(item, FormatItem::Text(_)))
+        {
+            // 若原文本已以空格开头（如 format-tab-title 返回 ` title `），
+            // 就不额外补空格，避免出现双空格。
+            let sep = if text.starts_with(' ') { "" } else { " " };
+            let ins = format!("[{prefix}]{sep}");
+            text.insert_str(0, &ins);
+            ins
+        } else {
+            let ins = format!("[{prefix}] ");
+            title.items.insert(0, FormatItem::Text(ins.clone()));
+            ins
+        };
+        title.len += unicode_column_width(&inserted, None);
     }
+
+    title
 }
 
 fn is_tab_hover(mouse_x: Option<usize>, x: usize, tab_title_len: usize) -> bool {

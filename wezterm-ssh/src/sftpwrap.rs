@@ -37,14 +37,19 @@ impl SftpWrap {
             #[cfg(feature = "libssh-rs")]
             Self::LibSsh(sftp) => {
                 use crate::sftp::types::WriteMode;
-                use libc::{O_APPEND, O_RDONLY, O_RDWR, O_WRONLY};
+                use libc::{O_APPEND, O_CREAT, O_RDONLY, O_RDWR, O_TRUNC, O_WRONLY};
                 use libssh_rs::OpenFlags;
                 use std::convert::TryInto;
+                // 关键：Write 必须带 O_CREAT|O_TRUNC，与 ssh2 后端
+                // （WRITE|TRUNCATE）保持一致。否则在「文件已存在且新内容
+                // 比旧内容短」时，旧文件尾部不会被清零，残留的字节会让
+                // bash/fish 注入脚本出现孤立的 `fi`/`end` 语法错误
+                // （DNS: OrcaTerm 提示符注入经 SFTP 反复覆盖同一文件）。
                 let accesstype = match (opts.write, opts.read) {
-                    (Some(WriteMode::Append), true) => O_RDWR | O_APPEND,
-                    (Some(WriteMode::Append), false) => O_WRONLY | O_APPEND,
-                    (Some(WriteMode::Write), false) => O_WRONLY,
-                    (Some(WriteMode::Write), true) => O_RDWR,
+                    (Some(WriteMode::Append), true) => O_RDWR | O_APPEND | O_CREAT,
+                    (Some(WriteMode::Append), false) => O_WRONLY | O_APPEND | O_CREAT,
+                    (Some(WriteMode::Write), false) => O_WRONLY | O_TRUNC | O_CREAT,
+                    (Some(WriteMode::Write), true) => O_RDWR | O_TRUNC | O_CREAT,
                     (None, true) => O_RDONLY,
                     (None, false) => 0,
                 };
