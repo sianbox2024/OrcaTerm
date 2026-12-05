@@ -23,7 +23,13 @@ mkdir -p Temp
 printf "%s\t%s\t%s\t%s\n" "$BUILD_ID" "$GIT_HASH" "$(date '+%Y-%m-%d %H:%M:%S')" "$PROFILE" >> Temp/build-history.log
 echo "构建号：build$BUILD_ID"
 
-# 2. 设置构建参数与产物目录
+# 2. 分发目录（硬规则）：dist 根只保留 Linux / Win 两个子目录，
+#   - dist/Linux：在 Linux 上交叉编译的最终产物（本脚本写入）；
+#   - dist/Win  ：在 Windows 本机直接编译的最终产物（build.ps1 写入）。
+# 每个子目录都是可独立拷走的自包含便携包，starship/ 也随包放在各自子目录里。
+DIST_DIR="dist/Linux"
+
+# 设置构建参数与产物目录
 CARGO_FLAGS=("--target" "$TARGET")
 if [ "$PROFILE" = "release" ]; then
     CARGO_FLAGS+=("--release")
@@ -54,32 +60,32 @@ sync_shaders_to_out_dirs() {
     fi
 }
 
-# 辅助函数：下载 starship 静态 musl 二进制到 dist/starship/，
+# 辅助函数：下载 starship 静态 musl 二进制到 <分发表>/starship/，
 # 供 SSH 提示符注入在离线环境使用（连接时优先从程序同目录取）；
-# 同时下载 Windows 版 starship.exe 到 dist/ 根目录，供本机 PowerShell
-# 提示符使用（如用户配置里引用的「程序目录\starship.exe」）。
+# 同时下载 Windows 版 starship.exe 到同一目录，供本机 PowerShell
+# 提示符使用（如用户配置里引用的「程序目录\starship\starship.exe」）。
 # 版本号以 wezterm-ssh/src/orca_prompt.rs 的 STARSHIP_VERSION 为单一事实源。
 fetch_starship() {
     local ver
     ver=$(grep -o 'STARSHIP_VERSION: &str = "[0-9.]*"' "$ROOT_DIR/wezterm-ssh/src/orca_prompt.rs" 2>/dev/null | head -1 | cut -d'"' -f2)
     if [ -z "$ver" ]; then
-        echo "==> 警告：无法从 orca_prompt.rs 解析 STARSHIP_VERSION，跳过 dist/starship 下载"
+        echo "==> 警告：无法从 orca_prompt.rs 解析 STARSHIP_VERSION，跳过 starship 下载"
         return 0
     fi
     # 版本变化时清掉旧版本产物，避免目录里残留过期二进制
-    if [ -f "dist/starship/.version" ] && [ "$(cat dist/starship/.version)" != "$ver" ]; then
-        rm -rf dist/starship
+    if [ -f "$DIST_DIR/starship/.version" ] && [ "$(cat "$DIST_DIR/starship/.version")" != "$ver" ]; then
+        rm -rf "$DIST_DIR/starship"
     fi
-    mkdir -p dist/starship
-    printf %s "$ver" > dist/starship/.version
+    mkdir -p "$DIST_DIR/starship"
+    printf %s "$ver" > "$DIST_DIR/starship/.version"
 
-    # starship 相关产物统一放 dist/starship/（本机 PowerShell 与远端注入共用）：
+    # starship 相关产物统一放 <分发表>/starship/（本机 PowerShell 与远端注入共用）：
     # - starship.toml：gruvbox powerline 预设（Issue/starship.toml），本机经
     #   STARSHIP_CONFIG 引用，SSH 注入时也上传到远端；
     # - starship.exe：Windows 版，本机 PowerShell 启动菜单经
     #   & '…\starship\starship.exe' init powershell 引用（Issue/1.png）。
     if [ -f "$ROOT_DIR/assets/starship.toml" ]; then
-        cp -f "$ROOT_DIR/assets/starship.toml" "dist/starship/starship.toml"
+        cp -f "$ROOT_DIR/assets/starship.toml" "$DIST_DIR/starship/starship.toml"
     else
         echo "==> 警告：缺少 assets/starship.toml，starship 提示符将使用出厂默认样式"
     fi
@@ -87,7 +93,7 @@ fetch_starship() {
     local base="https://github.com/starship/starship/releases/download/v$ver"
     local target
     for target in x86_64-unknown-linux-musl aarch64-unknown-linux-musl; do
-        local out="dist/starship/starship-$target"
+        local out="$DIST_DIR/starship/starship-$target"
         if [ -s "$out" ]; then
             continue
         fi
@@ -108,7 +114,7 @@ fetch_starship() {
 
     # Windows 版给本机 PowerShell 用：便携包应开箱即用，缺文件时 PowerShell
     # 每次启动都会报「无法识别 starship.exe」
-    if [ ! -s "dist/starship/starship.exe" ]; then
+    if [ ! -s "$DIST_DIR/starship/starship.exe" ]; then
         echo "==> 下载 starship v$ver (x86_64-pc-windows-msvc)..."
         local tmp
         tmp=$(mktemp -d)
@@ -116,8 +122,8 @@ fetch_starship() {
             && curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors "$base/starship-x86_64-pc-windows-msvc.zip.sha256" -o "$tmp/s.sha256" \
             && echo "$(awk '{print $1}' "$tmp/s.sha256")  $tmp/s.zip" | sha256sum -c - >/dev/null \
             && unzip -o "$tmp/s.zip" starship.exe -d "$tmp" >/dev/null \
-            && mv "$tmp/starship.exe" "dist/starship/starship.exe"; then
-            echo "    已就位: dist/starship/starship.exe"
+            && mv "$tmp/starship.exe" "$DIST_DIR/starship/starship.exe"; then
+            echo "    已就位: $DIST_DIR/starship/starship.exe"
         else
             echo "==> 警告：starship.exe（Windows）获取失败，本机 PowerShell 的 starship 提示符将不可用"
         fi
@@ -179,27 +185,27 @@ echo "==> 正在编译 config-ui..."
     fi
 )
 
-# 6. 打包提取文件到 dist/ 目录
-echo "==> 正在复制并整理到 dist/ 目录..."
-mkdir -p dist
+# 6. 打包提取文件到分发表目录
+echo "==> 正在复制并整理到 $DIST_DIR 目录..."
+mkdir -p "$DIST_DIR"
 fetch_starship
 
-cp -f "$SRC/orca-term-gui.exe" dist/
-cp -f "$SRC/orca-term.exe" dist/
-cp -f "$CONFIG_UI_SRC/orca-term-config-ui.exe" dist/
+cp -f "$SRC/orca-term-gui.exe" "$DIST_DIR/"
+cp -f "$SRC/orca-term.exe" "$DIST_DIR/"
+cp -f "$CONFIG_UI_SRC/orca-term-config-ui.exe" "$DIST_DIR/"
 # 不再随包生成 orca-config.lua（避免覆盖用户配置或强制生成配置文件）
-rm -f dist/orca-config.lua
+# 不随包生成 orca-config.lua：程序首启自行生成，避免覆盖用户配置
 
 # 复制 ConPTY 运行时依赖
-cp -f "assets/windows/conhost/conpty.dll" dist/
-cp -f "assets/windows/conhost/OpenConsole.exe" dist/
+cp -f "assets/windows/conhost/conpty.dll" "$DIST_DIR/"
+cp -f "assets/windows/conhost/OpenConsole.exe" "$DIST_DIR/"
 
 # 7. 剥离调试符号（缩减体积）
 if command -v x86_64-w64-mingw32-strip >/dev/null 2>&1 && [ "$PROFILE" = "release" ]; then
     echo "==> 正在使用 strip 缩减可执行文件体积..."
-    x86_64-w64-mingw32-strip dist/*.exe
+    x86_64-w64-mingw32-strip "$DIST_DIR"/*.exe
 fi
 
 echo "=========================================="
-echo "构建完成！dist/ 内容清单："
-ls -lh dist/
+echo "构建完成！$DIST_DIR 内容清单："
+ls -lh "$DIST_DIR"

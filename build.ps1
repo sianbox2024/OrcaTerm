@@ -60,22 +60,29 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-New-Item -ItemType Directory -Path "dist" -Force | Out-Null
-Copy-Item -LiteralPath "$src\orca-term-gui.exe" -Destination "dist\orca-term-gui.exe" -Force
-Copy-Item -LiteralPath "$src\orca-term.exe" -Destination "dist\orca-term.exe" -Force
+# dist 根目录只保留 Linux / Win 两个分发子目录（硬规则，勿在根下放产物）：
+#   - dist\Win ：在 Windows 本机直接编译的最终产物（本脚本写入）；
+#   - dist\Linux：在 Linux 上交叉编译的最终产物（build.sh 写入）。
+# 每个子目录都是可独立拷走的自包含便携包，starship\ 也随包放在各自子目录里。
+$DistDir = "dist\Win"
+New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
+Copy-Item -LiteralPath "$src\orca-term-gui.exe" -Destination "$DistDir\orca-term-gui.exe" -Force
+Copy-Item -LiteralPath "$src\orca-term.exe" -Destination "$DistDir\orca-term.exe" -Force
 # ConPTY 运行时必须随 exe 分发（见 pty/src/win/psuedocon.rs 的 sideload 逻辑与上游
 # changelog）：缺失时回退系统 ConPTY，中文 Windows 上退出会出现 GBK 乱码并落入 cmd。
-Copy-Item -LiteralPath "assets\windows\conhost\conpty.dll" -Destination "dist\conpty.dll" -Force
-Copy-Item -LiteralPath "assets\windows\conhost\OpenConsole.exe" -Destination "dist\OpenConsole.exe" -Force
-Copy-Item -LiteralPath "$configUiSrc\orca-term-config-ui.exe" -Destination "dist\orca-term-config-ui.exe" -Force
-# 不再随包生成 orca-config.lua（避免覆盖用户配置或强制生成配置文件）
+Copy-Item -LiteralPath "assets\windows\conhost\conpty.dll" -Destination "$DistDir\conpty.dll" -Force
+Copy-Item -LiteralPath "assets\windows\conhost\OpenConsole.exe" -Destination "$DistDir\OpenConsole.exe" -Force
+Copy-Item -LiteralPath "$configUiSrc\orca-term-config-ui.exe" -Destination "$DistDir\orca-term-config-ui.exe" -Force
+# 不随包生成 orca-config.lua（程序首启自行生成，避免覆盖用户配置）；
+# 只清理 dist 根目录的历史遗留配置（旧版脚本在根下生成过）；dist\Win\orca-config.lua
+# 是用户自己的便携配置，绝不能删/覆盖。
 if (Test-Path "dist\orca-config.lua") {
     Remove-Item "dist\orca-config.lua" -Force
 }
 
 # 附带 starship 二进制（与 build.sh 的 fetch_starship 保持一致）：
-# - dist\starship\starship-<musl target>：SSH 提示符注入上传到远端用；
-# - dist\starship.exe：本机 PowerShell 启动菜单的 starship 提示符用
+# - <分发表>\starship\starship-<musl target>：SSH 提示符注入上传到远端用；
+# - <分发表>\starship\starship.exe：本机 PowerShell 启动菜单的 starship 提示符用
 #   （Issue/1.png：缺失时每次启动 PowerShell 都报「无法识别 starship.exe」）。
 # 版本号以 wezterm-ssh/src/orca_prompt.rs 的 STARSHIP_VERSION 为单一事实源。
 $ProgressPreference = 'SilentlyContinue'
@@ -89,26 +96,26 @@ if (-not $starshipVer) {
     Write-Host "警告：无法从 orca_prompt.rs 解析 STARSHIP_VERSION，跳过 starship 下载" -ForegroundColor Yellow
 } else {
     # 版本变化时清掉旧版本产物，避免目录里残留过期二进制
-    $verFile = "dist\starship\.version"
+    $verFile = "$DistDir\starship\.version"
     if ((Test-Path $verFile) -and ((Get-Content $verFile -Raw).Trim() -ne $starshipVer)) {
-        Remove-Item -Recurse -Force "dist\starship" -ErrorAction SilentlyContinue
+        Remove-Item -Recurse -Force "$DistDir\starship" -ErrorAction SilentlyContinue
     }
-    New-Item -ItemType Directory -Path "dist\starship" -Force | Out-Null
+    New-Item -ItemType Directory -Path "$DistDir\starship" -Force | Out-Null
     Set-Content -Path $verFile -Value $starshipVer -NoNewline
 
-    # starship 相关产物统一放 dist\starship\（本机 PowerShell 与远端注入共用）：
+    # starship 相关产物统一放 <分发表>\starship\（本机 PowerShell 与远端注入共用）：
     # - starship.toml：gruvbox powerline 预设，本机经 STARSHIP_CONFIG 引用，
     #   SSH 注入时也上传到远端；
     # - starship.exe：Windows 版，本机 PowerShell 启动菜单引用（Issue/1.png）。
     if (Test-Path "assets\starship.toml") {
-        Copy-Item "assets\starship.toml" "dist\starship\starship.toml" -Force
+        Copy-Item "assets\starship.toml" "$DistDir\starship\starship.toml" -Force
     } else {
         Write-Host "警告：缺少 assets\starship.toml，starship 提示符将使用出厂默认样式" -ForegroundColor Yellow
     }
 
     $base = "https://github.com/starship/starship/releases/download/v$starshipVer"
     foreach ($target in @("x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl")) {
-        $out = "dist\starship\starship-$target"
+        $out = "$DistDir\starship\starship-$target"
         if ((Test-Path $out) -and (Get-Item $out).Length -gt 0) { continue }
         Write-Host "==> 下载 starship v$starshipVer ($target)..."
         $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString("N"))
@@ -130,7 +137,7 @@ if (-not $starshipVer) {
     }
 
     # Windows 版给本机 PowerShell 用：便携包应开箱即用
-    $out = "dist\starship\starship.exe"
+    $out = "$DistDir\starship\starship.exe"
     if (-not ((Test-Path $out) -and (Get-Item $out).Length -gt 0)) {
         Write-Host "==> 下载 starship v$starshipVer (x86_64-pc-windows-msvc)..."
         $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ([System.Guid]::NewGuid().ToString("N"))
@@ -152,4 +159,4 @@ if (-not $starshipVer) {
     }
 }
 
-Write-Host "已输出到 dist\：orca-term-gui.exe、orca-term.exe、orca-term-config-ui.exe" -ForegroundColor Green
+Write-Host "已输出到 dist\Win\：orca-term-gui.exe、orca-term.exe、orca-term-config-ui.exe" -ForegroundColor Green

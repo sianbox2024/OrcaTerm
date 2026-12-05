@@ -6,7 +6,7 @@
 
 ## 与上游 wezterm 的差异
 
-- **便携化分发** — `build.ps1` 产出自包含的 `dist/` 目录（exe + 侧载的 `conpty.dll`/`OpenConsole.exe` + 字体 + 图标）。无安装器、不写注册表；程序从自身目录读取 `orca-config.lua`，而非 `$HOME`。
+- **便携化分发** — `build.ps1` 产出自包含的 `dist/Win/` 目录（exe + 侧载的 `conpty.dll`/`OpenConsole.exe` + `starship/` + 字体 + 图标）。无安装器、不写注册表；程序从自身目录读取 `orca-config.lua`，而非 `$HOME`。
 - **内置配置界面**（`orca-term-config-ui.exe`，从标签栏齿轮按钮启动）— 基于 Zed 的 **GPUI** 框架以 Rust 编写：
   - SSH 连接管理器（主机 / 端口 / 用户名 / 私钥，校验后以 `ssh_domains` 形式写入 `orca-config.lua`，并与启动菜单集成）
   - 每连接「连接后执行命令」（如 `cd /data/project`），基于上游 `SshDomain.default_prog` 机制实现
@@ -30,7 +30,9 @@
 ./build.ps1 -Profile release
 ```
 
-产物输出到 `dist/`：`orca-term-gui.exe`、`orca-term.exe`（CLI）、`orca-term-config-ui.exe`。
+产物输出到 `dist/Win/`：`orca-term-gui.exe`、`orca-term.exe`（CLI）、`orca-term-config-ui.exe`，以及随包的 `conpty.dll`、`OpenConsole.exe`、`starship/`。
+
+`dist/` 根目录只保留 `Win/` 与 `Linux/` 两个分发子目录，各自是一份可独立拷走的自包含便携包；构建产物不再落在 `dist/` 根下。
 
 ### 在 Linux 上交叉编译
 
@@ -41,7 +43,7 @@
 ./build.sh debug        # debug 构建
 ```
 
-产物同样输出到 `dist/`。
+产物输出到 `dist/Linux/`，结构同 `dist/Win/`。
 
 ## 致谢
 
