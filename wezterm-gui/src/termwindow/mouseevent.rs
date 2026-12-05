@@ -458,9 +458,12 @@ impl super::TermWindow {
             // 启动菜单等 overlay 挂着时会给出 overlay pane,其域/进程信息都不对。
             // SSH pane 没有本地前台进程(name=None),args 缺省即同域新连接。
             MousePress::Right => {
-                let real_pane = Mux::get()
-                    .get_active_tab_for_window(self.mux_window_id)
-                    .and_then(|tab| tab.get_active_pane());
+                let real_tab = Mux::get().get_active_tab_for_window(self.mux_window_id);
+                // 复制当前 tab 时继承其标题前缀（如 [SSH:MSI]）：复制出的新 tab
+                // 走 SpawnCommandInNewTab，若不带 tab_title_prefix，
+                // resolved_tab_title_prefix() 会因 label 为空返回 None，前缀就丢了。
+                let title_prefix = real_tab.as_ref().and_then(|tab| tab.get_title_prefix());
+                let real_pane = real_tab.and_then(|tab| tab.get_active_pane());
                 match real_pane {
                     Some(p) => {
                         let args = p
@@ -470,6 +473,7 @@ impl super::TermWindow {
                             config::keyassignment::SpawnCommand {
                                 domain: config::keyassignment::SpawnTabDomain::CurrentPaneDomain,
                                 args,
+                                tab_title_prefix: title_prefix,
                                 ..Default::default()
                             },
                         ))

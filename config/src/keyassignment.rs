@@ -849,7 +849,7 @@ pub struct KeyTableEntry {
 
 #[cfg(test)]
 mod tab_title_prefix_tests {
-    use super::derive_tab_title_prefix;
+    use super::{derive_tab_title_prefix, SpawnCommand};
 
     #[test]
     fn maps_launch_menu_labels_to_short_prefixes() {
@@ -877,6 +877,32 @@ mod tab_title_prefix_tests {
         assert_eq!(
             derive_tab_title_prefix("SSH连接（Fedora-ws45）"),
             Some("SSH:Fedora-ws45".to_string())
+        );
+    }
+
+    /// 回归：右键「+」复制当前 tab 时，前缀通过显式 `tab_title_prefix`
+    /// 继承（此时 `label` 为空）。解析必须优先用它，否则复制出的 tab
+    /// 会丢失 `[SSH:MSI]` 前缀，与源 tab 显示不一致。
+    #[test]
+    fn explicit_tab_title_prefix_wins_without_label() {
+        let cmd = SpawnCommand {
+            tab_title_prefix: Some("SSH:MSI".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            cmd.resolved_tab_title_prefix().as_deref(),
+            Some("SSH:MSI")
+        );
+
+        // 空白前缀视为未提供，退回 label 推导。
+        let blank = SpawnCommand {
+            label: Some("SSH连接（MSI）".to_string()),
+            tab_title_prefix: Some("   ".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(
+            blank.resolved_tab_title_prefix().as_deref(),
+            Some("SSH:MSI")
         );
     }
 }
