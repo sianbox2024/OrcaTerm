@@ -9,6 +9,7 @@ use rangeset::RangeSet;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Range;
+use std::path::PathBuf;
 use std::sync::Arc;
 use termwiz::hyperlink::Rule;
 use termwiz::input::KeyboardEncoding;
@@ -581,6 +582,23 @@ pub fn clone_tab_args(
         .or_else(|| foreground_exe.map(|path| vec![path]))
 }
 
+/// 推导「克隆 tab」应使用的工作目录。
+///
+/// pane 的 cwd 以 `file://` URL 表示。**带 host 的一律不认**：那是远程 pane
+/// （SSH）上报的目录，而本机 `to_file_path()` 在 Windows 上会拼成 UNC
+/// （`file://fedora/home/sb` → `\\fedora\home\sb`）、在 Linux 上直接报错，
+/// 两者都不是本地目录。返回 None 后由 mux 的隐式逻辑
+/// （`Mux::resolve_cwd`：同域时取当前 pane 的 cwd，SSH 域会拼成远端 `cd`）
+/// 按原样处理，SSH 克隆行为不变。`localhost` 是个例外：本地 shell
+/// integration 也常把主机名写上去，归为本地。
+pub fn clone_tab_cwd(current_dir: Option<Url>) -> Option<PathBuf> {
+    let url = current_dir?;
+    if !matches!(url.host_str(), None | Some("") | Some("localhost")) {
+        return None;
+    }
+    url.to_file_path().ok()
+}
+
 #[cfg(test)]
 mod test {
     use super::*;
@@ -1147,5 +1165,40 @@ mod test {
         assert_eq!(clone_tab_args(None, Some(fg.clone())), Some(vec![fg]));
         // SSH pane：两者都没有 → None，用域默认命令（再连一次同一 SSH）。
         assert_eq!(clone_tab_args(None, None), None);
+    }
+
+    /// 回归：克隆 tab 时的 cwd 只认本地 file URL。带 host 的远程目录和非
+    /// file 协议都不能当本地路径用——Windows 上 `to_file_path()` 会把
+    /// `file://fedora/home/sb` 拼成 UNC `\\fedora\home\sb`而不报错，必须
+    /// 在这里显式拦住。
+    #[test]
+    fn clone_tab_cwd_only_uses_local_paths() {
+        assert_eq!(
+            clone_tab_cwd(Some(Url::parse("file://fedora/home/sb/myprojects").unwrap())),
+            None
+        );
+        assert_eq!(
+            clone_tab_cwd(Some(Url::parse("http://example.com/x").unwrap())),
+            None
+        );
+        assert_eq!(clone_tab_cwd(None), None);
+
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                clone_tab_cwd(Some(Url::parse("file:///D:/LLM/My%20Tools").unwrap())),
+                Some(PathBuf::from(r"D:\LLM\My Tools"))
+            );
+            // 本地 shell integration 带本机名（localhost）仍算本地
+            assert_eq!(
+                clone_tab_cwd(Some(Url::parse("file://localhost/D:/LLM").unwrap())),
+                Some(PathBuf::from(r"D:\LLM"))
+            );
+        }
+        #[cfg(unix)]
+        assert_eq!(
+            clone_tab_cwd(Some(Url::parse("file:///home/sb/myprojects").unwrap())),
+            Some(PathBuf::from("/home/sb/myprojects"))
+        );
     }
 }

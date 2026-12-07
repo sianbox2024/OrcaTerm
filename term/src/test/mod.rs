@@ -1401,3 +1401,40 @@ fn fresh_terminal_title_matches_the_shared_constant() {
     );
     assert_eq!(state.get_title(), DEFAULT_TERMINAL_TITLE);
 }
+
+/// 回归：随包 PowerShell 的启动命令会在 prompt 里上报工作目录
+/// （`ESC ] 7 ; file:///D:/… BEL`）。终端必须收下这条以 BEL 结尾的 OSC 7，
+/// 否则 mux 只能从进程 PEB 读到启动目录（PowerShell 的 Set-Location 不会
+/// 同步原生 cwd），标签栏右键克隆、同目录分屏都会落在错的目录。
+#[test]
+fn osc7_terminated_by_bel_records_the_working_directory() {
+    let mut term = Terminal::new(
+        TerminalSize {
+            rows: 2,
+            cols: 20,
+            pixel_width: 160,
+            pixel_height: 32,
+            dpi: 0,
+        },
+        Arc::new(TestTermConfig { scrollback: 1 }),
+        "WezTerm",
+        "test",
+        Box::new(Vec::new()),
+    );
+
+    // 与 PWSH_STARSHIP_CMD 里 `"$e]7;$(([uri]$PWD.ProviderPath).AbsoluteUri)$b"`
+    // 实际发出的字节一致（含被 percent-encode 的空格）。
+    term.advance_bytes(b"\x1b]7;file:///D:/LLM/My%20Tools\x07");
+
+    let url = term
+        .get_current_dir()
+        .cloned()
+        .expect("OSC 7 应记下工作目录");
+    #[cfg(windows)]
+    assert_eq!(
+        url.to_file_path().ok(),
+        Some(std::path::PathBuf::from(r"D:\LLM\My Tools"))
+    );
+    #[cfg(unix)]
+    assert_eq!(url.as_str(), "file:///D:/LLM/My%20Tools");
+}

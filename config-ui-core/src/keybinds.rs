@@ -332,8 +332,10 @@ mod tests {
 
     #[test]
     fn emission_roundtrips_through_loader() {
-        // SpawnCommand 结构参数读回后的真实形态(Rust 加载时补全默认值再序列化)
-        let spawn_cmd_json = r#"{"args":null,"cwd":null,"domain":"CurrentPaneDomain","elevate":false,"label":null,"position":null,"set_environment_variables":{}}"#;
+        // SpawnCommand 结构参数读回后的真实形态(Rust 加载时补全默认值再序列化)。
+        // 新增字段（如 tab_title_prefix）会出现在这里：序列化按键名排序，
+        // 漏更新会让本测试变成假阳性失败。
+        let spawn_cmd_json = r#"{"args":null,"cwd":null,"domain":"CurrentPaneDomain","elevate":false,"label":null,"position":null,"set_environment_variables":{},"tab_title_prefix":null}"#;
         let bindings = vec![
             Binding { mods: "CTRL|SHIFT".into(), key: "c".into(), action_name: "CopyTo".into(), action_arg: "Clipboard".into() },
             Binding { mods: "ALT".into(), key: "1".into(), action_name: "ActivateTab".into(), action_arg: "0".into() },

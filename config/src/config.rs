@@ -2097,7 +2097,15 @@ pub fn windows_pwsh_path() -> Option<String> {
 /// 刻意不把 exe 目录写进命令：目录含中文时，经 ConPTY 传给 pwsh 的命令行
 /// 会按 ANSI 解码成乱码（如「备份勿删」→「澶囦唤鍕垮垹」）；路径改由 pwsh
 /// 运行时读取 `WEZTERM_EXECUTABLE_DIR` 现拼。
-pub const PWSH_STARSHIP_CMD: &str = r#"$d = $env:WEZTERM_EXECUTABLE_DIR; if (-not $d) { $d = Split-Path -Parent $env:WEZTERM_EXECUTABLE }; $sd = Join-Path $d 'starship\'; $env:STARSHIP_CONFIG = Join-Path $sd 'starship.toml'; $env:STARSHIP_CACHE = Join-Path $sd 'starship-cache'; Invoke-Expression (& (Join-Path $sd 'starship.exe') init powershell | Out-String)"#;
+///
+/// 末尾的 prompt 包装是**工作目录上报**（OSC 7），不是装饰：PowerShell 的
+/// `Set-Location` 只改会话位置，**不会**改进程的原生当前目录（PEB
+/// CurrentDirectory 会一直停在启动时那个位置），而 Windows 下 wezterm 只能
+/// 从 PEB 读到这个陈旧值——不上报的话，标签栏右键克隆、同目录分屏、
+/// `pane:get_current_working_dir()` 拿到的都是启动目录而不是用户实际所在目录。
+/// 只包一层 prompt、不抢 starship 的提示符输出；非 FileSystem provider
+/// （如 `Variable:\`）和 UNC（`$PWD.Drive` 为空）不上报，避免发出无意义的 URL。
+pub const PWSH_STARSHIP_CMD: &str = r#"$d = $env:WEZTERM_EXECUTABLE_DIR; if (-not $d) { $d = Split-Path -Parent $env:WEZTERM_EXECUTABLE }; $sd = Join-Path $d 'starship\'; $env:STARSHIP_CONFIG = Join-Path $sd 'starship.toml'; $env:STARSHIP_CACHE = Join-Path $sd 'starship-cache'; Invoke-Expression (& (Join-Path $sd 'starship.exe') init powershell | Out-String); $__orca_prompt = (Get-Item function:prompt).ScriptBlock; function global:prompt { if ($PWD.Provider.Name -eq 'FileSystem' -and $PWD.Drive) { $e = [char]27; $b = [char]7; Write-Host -NoNewline "$e]7;$(([uri]$PWD.ProviderPath).AbsoluteUri)$b" }; & $__orca_prompt }"#;
 
 /// 本机 `<exe目录>\starship\starship.exe` 是否随包就位（便携包开箱即用）。
 ///
@@ -2578,6 +2586,20 @@ mod orca_starship_tests {
         assert!(
             PWSH_STARSHIP_CMD.contains("WEZTERM_EXECUTABLE_DIR"),
             "安装位必须由 pwsh 运行时从环境变量现拼，不能写死"
+        );
+        // 工作目录上报（OSC 7）：PowerShell 不会把 Set-Location 同步到进程
+        // 原生 cwd，不主动上报的话克隆 tab / 同目录分屏只能拿到启动目录。
+        assert!(
+            PWSH_STARSHIP_CMD.contains("]7;"),
+            "缺少 OSC 7 工作目录上报"
+        );
+        assert!(
+            PWSH_STARSHIP_CMD.contains("$PWD.ProviderPath"),
+            "应上报当前会话位置，而不是进程 cwd"
+        );
+        assert!(
+            PWSH_STARSHIP_CMD.contains("$__orca_prompt"),
+            "包装 prompt 时必须保留原 prompt（starship）的输出"
         );
     }
 }

@@ -193,6 +193,37 @@ pub async fn spawn_command_internal(
 }
 
 /// 以管理员身份启动一个新的 OrcaTerm GUI 实例来处理提权 spawn 请求。
+/// 按 Windows 命令行规则给一个参数加引号（即 `CommandLineToArgvW` 的解析口径）。
+///
+/// 除了把 `"` 转义成 `\"`，关键在**结尾反斜杠**要翻倍：`"D:\"` 里的 `\"` 会被
+/// 当成转义引号，引号配对从此错乱，后面的参数也会跟着坏（克隆盘根目录、
+/// 或以反斜杠结尾的目录时必走这一条）。
+#[cfg_attr(not(windows), allow(dead_code))]
+fn quote_win_arg(arg: &str) -> String {
+    let mut escaped = String::with_capacity(arg.len() + 2);
+    let mut backslashes = 0usize;
+
+    for c in arg.chars() {
+        match c {
+            '\\' => backslashes += 1,
+            '"' => {
+                // 引号前的反斜杠需翻倍，再加一个转义引号本身
+                escaped.push_str(&"\\".repeat(backslashes * 2 + 1));
+                escaped.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                escaped.push_str(&"\\".repeat(backslashes));
+                escaped.push(c);
+                backslashes = 0;
+            }
+        }
+    }
+    // 结尾反斜杠紧邻闭合引号，同样翻倍
+    escaped.push_str(&"\\".repeat(backslashes * 2));
+    format!("\"{escaped}\"")
+}
+
 /// 用 `ShellExecuteW` 的 runas 动词触发 UAC；用户确认后新实例以管理员
 /// 令牌运行，其 spawn 的 shell 天然继承管理员令牌。使用 --always-new-process 避免
 /// 新实例把请求回投给本（未提权）实例。
@@ -219,17 +250,18 @@ fn spawn_elevated_instance(spawn: &SpawnCommand) -> anyhow::Result<()> {
     // 也能显示 `[Admin CMD]` / `[Admin PowerShell]` 之类的前缀。
     if let Some(prefix) = spawn.resolved_tab_title_prefix() {
         params.push_str(" --tab-title-prefix ");
-        params.push('"');
-        params.push_str(&prefix.replace('"', "\\\""));
-        params.push('"');
+        params.push_str(&quote_win_arg(&prefix));
+    }
+    // 工作目录也要传给新的管理员实例：`ShellExecuteW` 的 lpDirectory 没设，
+    // 不带 `--cwd` 的话管理员 tab 会落在本进程的 cwd，而不是源 tab 的目录。
+    if let Some(cwd) = &spawn.cwd {
+        params.push_str(" --cwd ");
+        params.push_str(&quote_win_arg(&cwd.to_string_lossy()));
     }
     if let Some(args) = &spawn.args {
         if !args.is_empty() {
-            // 参数中可能含空格，统一加引号（Windows 命令行引号规则）
-            let quoted: Vec<String> = args
-                .iter()
-                .map(|a| format!("\"{}\"", a.replace('"', "\\\"")))
-                .collect();
+            // 参数中可能含空格、引号、结尾反斜杠，统一走 quote_win_arg
+            let quoted: Vec<String> = args.iter().map(|a| quote_win_arg(a)).collect();
             params.push_str(" -- ");
             params.push_str(&quoted.join(" "));
         }
@@ -333,4 +365,29 @@ pub fn shell_execute_command_line(command: &str) {
 #[cfg(not(windows))]
 pub fn shell_execute_command_line(_command: &str) {
     log::error!("SFTP 外部工具命令仅支持 Windows");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quote_win_arg;
+
+    /// 回归：提权克隆靠 `start --cwd "<dir>" -- <args>` 传递工作目录，
+    /// 命令行引号必须按 CommandLineToArgvW 的口径生成。
+    #[test]
+    fn quote_win_arg_matches_commandlinetoargvw() {
+        // 普通路径：只加外层引号
+        assert_eq!(quote_win_arg(r"D:\Tools\a b"), r#""D:\Tools\a b""#);
+        // 盘根：结尾反斜杠要翻倍，否则会吃掉闭合引号
+        assert_eq!(quote_win_arg(r"D:\"), r#""D:\\""#);
+        // 裸引号要转义
+        assert_eq!(quote_win_arg(r#"a"b"#), r#""a\"b""#);
+        // 反斜杠紧邻引号：反斜杠翻倍后再转义引号本身
+        assert_eq!(quote_win_arg(r#"a\"b"#), r#""a\\\"b""#);
+        // starship 的 -Command 串里有单引号和反斜杠，只加外层引号
+        assert_eq!(
+            quote_win_arg(r"$sd = Join-Path $d 'starship\'"),
+            r#""$sd = Join-Path $d 'starship\'""#
+        );
+        assert_eq!(quote_win_arg(""), r#""""#);
+    }
 }

@@ -453,7 +453,8 @@ impl super::TermWindow {
                     ..Default::default()
                 },
             )),
-            // 右键 = 复制当前 tab:同域同程序(cmd→cmd、pwsh→pwsh、SSH→再连同一 SSH)。
+            // 右键 = 复制当前 tab:同域同程序(cmd→cmd、pwsh→pwsh、SSH→再连同一 SSH)，
+            // 并继承其工作目录。
             // 域与启动命令一律取 mux 侧真实 pane——get_active_pane_or_overlay 在
             // 启动菜单等 overlay 挂着时会给出 overlay pane,其域/进程信息都不对。
             // SSH pane 没有本地根进程(pid=None),args 缺省即同域新连接。
@@ -481,10 +482,18 @@ impl super::TermWindow {
                         // 天然继承令牌，保持 elevate=false，免得每次克隆都 runas 另起窗口。
                         let elevate = p.is_elevated(mux::pane::CachePolicy::AllowStale) == Some(true)
                             && mux::current_process_is_elevated() == Some(false);
+                        // 工作目录跟随源 tab。目录可能已被删除（临时目录、拔掉的
+                        // U 盘），CreateProcess 面对不存在的 cwd 会直接失败、整个
+                        // 克隆报错，所以这里过一道 is_dir，不存在就退回默认目录。
+                        let cwd = mux::pane::clone_tab_cwd(p.get_current_working_dir(
+                            mux::pane::CachePolicy::AllowStale,
+                        ))
+                        .filter(|dir| dir.is_dir());
                         Some(KeyAssignment::SpawnCommandInNewTab(
                             config::keyassignment::SpawnCommand {
                                 domain: config::keyassignment::SpawnTabDomain::CurrentPaneDomain,
                                 args,
+                                cwd,
                                 tab_title_prefix: title_prefix,
                                 elevate,
                                 ..Default::default()
