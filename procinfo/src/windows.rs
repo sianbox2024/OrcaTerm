@@ -476,3 +476,44 @@ impl LocalProcessInfo {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::LocalProcessInfo;
+    use std::process::{Command, Stdio};
+
+    /// 回归：`mux::LocalPane::get_spawn_argv`（标签栏右键复制 tab 靠它继承启动
+    /// 参数）依赖从对方进程 PEB 读到的完整命令行。只读到 exe、把参数弄丢，
+    /// 克隆出来的 PowerShell 就会少了 `-NoExit -Command <starship init>`，
+    /// 提示符退回裸 `PS …>`。这里用一条带参数的命令行验证 argv 能原样读回。
+    #[test]
+    fn reads_back_the_full_command_line_of_a_child() {
+        // ping 跳本地会跑几秒，给读取留出窗口
+        let mut child = Command::new("ping.exe")
+            .args(["-n", "4", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("spawn ping.exe");
+
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let info = LocalProcessInfo::with_root_pid(child.id())
+            .expect("读不到刚 spawn 的子进程信息");
+        let _ = child.wait();
+
+        // argv[0] 的写法由 std 构造命令行时决定，这里只要求它指向 ping.exe；
+        // 真正要守住的是“后面的参数一个都不能丢”。
+        assert!(
+            info.argv[0].to_ascii_lowercase().ends_with("ping.exe"),
+            "argv[0]={:?}",
+            info.argv[0]
+        );
+        assert!(
+            info.argv.windows(2).any(|w| w == ["-n", "4"]),
+            "argv={:?}",
+            info.argv
+        );
+        assert_eq!(info.argv.last().map(|s| s.as_str()), Some("127.0.0.1"));
+        assert_eq!(info.argv.len(), 4);
+    }
+}

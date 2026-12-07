@@ -53,6 +53,14 @@ use crate::activity::Activity;
 
 pub const DEFAULT_WORKSPACE: &str = "default";
 
+/// 本进程（mux/GUI 自己）是否以提权令牌运行；None = 未知/平台不支持。
+/// 用于克隆“管理员 tab”时判断能否直接继承提权：本进程已提权时，
+/// 它 spawn 的子进程天然提权，不需要再走 runas 另起一个实例。
+/// 非 Windows 上 procinfo 恒返回 None，调用方需把 None 当作“未知”处理。
+pub fn current_process_is_elevated() -> Option<bool> {
+    procinfo::LocalProcessInfo::is_elevated(std::process::id())
+}
+
 #[derive(Clone, Debug)]
 pub enum MuxNotification {
     PaneOutput(PaneId),

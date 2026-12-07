@@ -450,7 +450,8 @@ impl Pane for LocalPane {
         let title = self.terminal.lock().get_title().to_string();
         // If the title is the default pane title, then try to spice
         // things up a bit by returning the process basename instead
-        if title == "OrcaTerm" {
+        // （默认标题和这里的比对共用 term 侧常量，不会再因拼写不一致而失效）
+        if title == wezterm_term::DEFAULT_TERMINAL_TITLE {
             if let Some(proc_name) = self.get_foreground_process_name(CachePolicy::AllowStale) {
                 let proc_name = std::path::Path::new(&proc_name);
                 if let Some(name) = proc_name.file_name() {
@@ -573,6 +574,23 @@ impl Pane for LocalPane {
 
         #[allow(unreachable_code)]
         None
+    }
+
+    fn get_spawn_argv(&self, policy: CachePolicy) -> Option<Vec<String>> {
+        // 用 root 而不是 foreground：tab 里正在跑 git/vim 时，克隆仍应重跑
+        // 当初启动这个 tab 的那条命令（含 -NoLogo -NoExit -Command 等参数）。
+        let info = self.divine_process_list(policy)?;
+        let argv = info.root.argv.clone();
+        if !argv.is_empty() {
+            return Some(argv);
+        }
+        // 读不到命令行（权限不足等）时退回可执行文件路径，
+        // 至少保证“同一个程序”这个语义不丢。
+        let exe = &info.root.executable;
+        if exe.as_os_str().is_empty() {
+            return None;
+        }
+        Some(vec![exe.to_string_lossy().into_owned()])
     }
 
     fn is_elevated(&self, policy: CachePolicy) -> Option<bool> {

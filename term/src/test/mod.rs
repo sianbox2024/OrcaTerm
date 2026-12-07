@@ -1378,3 +1378,26 @@ fn test_hyperlinks() {
         Compare::TEXT | Compare::ATTRS,
     );
 }
+
+/// 回归：mux 侧 `LocalPane::get_title` 靠 `DEFAULT_TERMINAL_TITLE` 判断「程序还没
+/// 自己改过标题」，命中就改用前台进程名显示。默认标题若再被写死成别的字符串，
+/// 那条回退分支就成了永不生效的死代码——历史上 term 侧写
+/// `"OracTerm-Orac's Terminal Emulator"`、mux 侧比 `"OrcaTerm"`，拼写不一致，
+/// 标签栏就一直显示那串被截断的长标题。
+#[test]
+fn fresh_terminal_title_matches_the_shared_constant() {
+    let state = TerminalState::new(
+        TerminalSize {
+            rows: 2,
+            cols: 20,
+            pixel_width: 160,
+            pixel_height: 32,
+            dpi: 0,
+        },
+        Arc::new(TestTermConfig { scrollback: 1 }),
+        "WezTerm",
+        "test",
+        Box::new(Vec::new()),
+    );
+    assert_eq!(state.get_title(), DEFAULT_TERMINAL_TITLE);
+}

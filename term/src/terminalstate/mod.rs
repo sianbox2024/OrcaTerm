@@ -35,6 +35,14 @@ mod sixel;
 use crate::terminalstate::image::*;
 use crate::terminalstate::kitty::*;
 
+/// 程序自己还没设置过标题时的占位标题。
+///
+/// mux 侧 `LocalPane::get_title` 会拿它比对：命中就改用前台进程名显示，
+/// 免得标签栏出现一长串「没人看得懂的默认标题」。两处必须共用本常量——
+/// 历史上 term 侧写死 `"OracTerm-Orac's Terminal Emulator"`、mux 侧写死
+/// `"OrcaTerm"`（Orac / Orca 拼写不一致），那条回退分支永远不生效。
+pub const DEFAULT_TERMINAL_TITLE: &str = "OrcaTerm";
+
 lazy_static::lazy_static! {
     static ref DB: Database = {
         let data = include_bytes!("../../../termwiz/data/wezterm");
@@ -552,7 +560,7 @@ impl TerminalState {
             newline_mode: false,
             current_mouse_buttons: vec![],
             tabs: TabStop::new(size.cols, 8),
-            title: "OracTerm-Orac's Terminal Emulator".to_string(),
+            title: DEFAULT_TERMINAL_TITLE.to_string(),
             icon_title: None,
             palette: None,
             pixel_height: size.pixel_height,

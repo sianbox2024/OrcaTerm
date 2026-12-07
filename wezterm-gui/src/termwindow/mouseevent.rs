@@ -454,9 +454,9 @@ impl super::TermWindow {
                 },
             )),
             // 右键 = 复制当前 tab:同域同程序(cmd→cmd、pwsh→pwsh、SSH→再连同一 SSH)。
-            // 域与前台进程一律取 mux 侧真实 pane——get_active_pane_or_overlay 在
+            // 域与启动命令一律取 mux 侧真实 pane——get_active_pane_or_overlay 在
             // 启动菜单等 overlay 挂着时会给出 overlay pane,其域/进程信息都不对。
-            // SSH pane 没有本地前台进程(name=None),args 缺省即同域新连接。
+            // SSH pane 没有本地根进程(pid=None),args 缺省即同域新连接。
             MousePress::Right => {
                 let real_tab = Mux::get().get_active_tab_for_window(self.mux_window_id);
                 // 复制当前 tab 时继承其标题前缀（如 [SSH:MSI]）：复制出的新 tab
@@ -466,14 +466,27 @@ impl super::TermWindow {
                 let real_pane = real_tab.and_then(|tab| tab.get_active_pane());
                 match real_pane {
                     Some(p) => {
-                        let args = p
-                            .get_foreground_process_name(mux::pane::CachePolicy::AllowStale)
-                            .map(|path| vec![path]);
+                        // 克隆用“启动这个 tab 的完整命令”，不是前台 exe 路径：
+                        // 只给 exe 会把 `-NoLogo -NoExit -Command <starship init>` 整串
+                        // 参数丢掉，PowerShell 就退回裸 `PS …>` 提示符（starship 失效）。
+                        // 拿不到根进程 argv（跨完整性级别读不到等）时才退回原来的
+                        // 前台进程 exe 路径，保证 cmd→cmd、pwsh→pwsh 的语义不变。
+                        let args = mux::pane::clone_tab_args(
+                            p.get_spawn_argv(mux::pane::CachePolicy::AllowStale),
+                            p.get_foreground_process_name(mux::pane::CachePolicy::AllowStale),
+                        );
+                        // 提权语义跟随源 tab：源 tab 是管理员而本进程不是管理员时，
+                        // 克隆必须显式 elevate，否则标签写着 [Admin …] 实际却没提权。
+                        // 本进程已提权时（管理员 tab 只可能存在于提权实例里）子进程
+                        // 天然继承令牌，保持 elevate=false，免得每次克隆都 runas 另起窗口。
+                        let elevate = p.is_elevated(mux::pane::CachePolicy::AllowStale) == Some(true)
+                            && mux::current_process_is_elevated() == Some(false);
                         Some(KeyAssignment::SpawnCommandInNewTab(
                             config::keyassignment::SpawnCommand {
                                 domain: config::keyassignment::SpawnTabDomain::CurrentPaneDomain,
                                 args,
                                 tab_title_prefix: title_prefix,
+                                elevate,
                                 ..Default::default()
                             },
                         ))

@@ -338,6 +338,15 @@ pub trait Pane: Downcast + Send + Sync {
         None
     }
 
+    /// 启动该 pane 的「根进程」argv：当初 spawn 这个 tab 的完整命令行参数。
+    /// 和 get_foreground_process_info 的区别：前台此刻可能在跑 git/vim 等子进程，
+    /// 根进程才是「这个 tab 本来是什么程序、带什么参数启动的」。
+    /// 用于标签栏右键复制 tab——只拿 exe 路径会把 `-NoExit -Command …` 这类
+    /// 启动参数弄丢。None = 取不到（远程 pane 无本地 pid、读不到对方进程等）。
+    fn get_spawn_argv(&self, _policy: CachePolicy) -> Option<Vec<String>> {
+        None
+    }
+
     /// 当前前台进程是否以管理员（提权）令牌运行；None = 未知/平台不支持。
     /// 用于 tab 标题的「(管理员)」标记。
     fn is_elevated(&self, _policy: CachePolicy) -> Option<bool> {
@@ -553,6 +562,23 @@ pub fn impl_get_lines_via_with_lines<P: Pane + ?Sized>(
 
     pane.with_lines_mut(lines, &mut collector);
     (collector.first, collector.lines)
+}
+
+/// 推导「克隆 tab」应重跑的命令行。
+///
+/// 优先用启动该 tab 的根进程 argv：标签栏右键复制要的是「同一个程序、同一串
+/// 启动参数」，只给 exe 路径会把 `-NoLogo -NoExit -Command <starship init>` 整串
+/// 参数弄丢，PowerShell 于是退回裸 `PS …>` 提示符（starship 效果消失）。
+/// 根进程 argv 取不到（远程 pane 无本地 pid、跨完整性级别读不到对方进程）时，
+/// 退回前台进程 exe 路径，维持 cmd→cmd、pwsh→pwsh 的旧语义；两者都没有则返回
+/// None，由调用方改用域默认命令。
+pub fn clone_tab_args(
+    spawn_argv: Option<Vec<String>>,
+    foreground_exe: Option<String>,
+) -> Option<Vec<String>> {
+    spawn_argv
+        .filter(|argv| !argv.is_empty())
+        .or_else(|| foreground_exe.map(|path| vec![path]))
 }
 
 #[cfg(test)]
@@ -1097,5 +1123,29 @@ mod test {
             }
             _ => unreachable!(),
         }
+    }
+
+    /// 回归：克隆带启动参数的 tab（如 starship 的 `-Command`）时，
+    /// 参数必须原样继承，不能只剩一个 exe 路径。
+    #[test]
+    fn clone_tab_args_prefers_the_original_spawn_argv() {
+        let argv = vec![
+            "D:\\Tools\\PowerShell\\7\\pwsh.exe".to_string(),
+            "-NoLogo".to_string(),
+            "-NoExit".to_string(),
+            "-Command".to_string(),
+            "Invoke-Expression (& starship.exe init powershell)".to_string(),
+        ];
+        let fg = "D:\\Tools\\PowerShell\\7\\pwsh.exe".to_string();
+
+        assert_eq!(clone_tab_args(Some(argv.clone()), Some(fg.clone())), Some(argv));
+        // 根进程 argv 取不到时退回前台 exe，至少程序本身一致（cmd→cmd）。
+        assert_eq!(
+            clone_tab_args(Some(vec![]), Some(fg.clone())),
+            Some(vec![fg.clone()])
+        );
+        assert_eq!(clone_tab_args(None, Some(fg.clone())), Some(vec![fg]));
+        // SSH pane：两者都没有 → None，用域默认命令（再连一次同一 SSH）。
+        assert_eq!(clone_tab_args(None, None), None);
     }
 }
