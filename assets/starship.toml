@@ -1,7 +1,7 @@
 "$schema" = 'https://starship.rs/config-schema.json'
 
 add_newline = false
-scan_timeout = 1000
+scan_timeout = 200
 command_timeout = 1000
 
 format = """
@@ -102,68 +102,68 @@ format = '[[($all_status$ahead_behind )](fg:color_fg0 bg:color_aqua)]($style)'
 [c]
 symbol = "󰙲 "
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [rust]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [golang]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [nodejs]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [bun]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [php]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [java]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [kotlin]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [haskell]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [python]
 symbol = ""
 style = "bg:color_blue"
-format = '[](fg:color_aqua bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
+format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 bg:color_blue)'
 
 [docker_context]
 symbol = ""
 style = "bg:color_bg3"
-format = '[](fg:color_blue bg:color_bg3)[ $symbol($context) ](fg:#83a598 bg:color_bg3)'
+format = '[](fg:color_bg3 bg:color_bg3)[ $symbol($context) ](fg:#83a598 bg:color_bg3)'
 
 [conda]
 symbol = " "
 style = "bg:color_bg3"
-format = '[](fg:color_blue bg:color_bg3)[ $symbol($environment) ](fg:#83a598 bg:color_bg3)'
+format = '[](fg:color_bg3 bg:color_bg3)[ $symbol($environment) ](fg:#83a598 bg:color_bg3)'
 
 [time]
 disabled = false
 time_format = "%R"
 style = "bg:color_bg1"
-format = '[](fg:color_bg3 bg:color_bg1)[  $time ](fg:color_fg0 bg:color_bg1)'
+format = '[](fg:color_bg1 bg:color_bg1)[  $time ](fg:color_fg0 bg:color_bg1)'
 
 [line_break]
 disabled = true
