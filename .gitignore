@@ -81,7 +81,15 @@ dhat-heap.json
 /config-ui/target/
 /.superpowers/
 /.graphify_rs.toml
-/dist/
+# dist/ 只忽略目录内容、不忽略 dist 本身，否则 git 无法对其子目录开白名单
+# （父目录被排除时，其下文件不可能再被重新包含）。
+/dist/*
+# 例外：dist/Config 是跨平台通用的配置母本目录（orca-config.lua + starship.toml），
+# 必须纳入版本控制——否则重新 clone 时该目录为空，构建脚本会静默回退到出厂默认
+# 提示符样式，把用户精心调好的 gruvbox powerline 主题丢掉。
+# dist/Win、dist/Linux 是各平台产物目录，继续整体忽略。
+!/dist/Config/
+!/dist/Config/**
 
 # 构建号流水（build.ps1 每次构建写入，本地产物）
 /build-id.txt
