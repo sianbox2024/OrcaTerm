@@ -73,11 +73,24 @@ Copy-Item -LiteralPath "$src\orca-term.exe" -Destination "$DistDir\orca-term.exe
 Copy-Item -LiteralPath "assets\windows\conhost\conpty.dll" -Destination "$DistDir\conpty.dll" -Force
 Copy-Item -LiteralPath "assets\windows\conhost\OpenConsole.exe" -Destination "$DistDir\OpenConsole.exe" -Force
 Copy-Item -LiteralPath "$configUiSrc\orca-term-config-ui.exe" -Destination "$DistDir\orca-term-config-ui.exe" -Force
-# 不随包生成 orca-config.lua（程序首启自行生成，避免覆盖用户配置）；
-# 只清理 dist 根目录的历史遗留配置（旧版脚本在根下生成过）；dist\Win\orca-config.lua
-# 是用户自己的便携配置，绝不能删/覆盖。
+# dist\Config 是配置母本目录（orca-config.lua + starship.toml）。构建时把其中的
+# orca-config.lua 作为便携包默认配置播种到 dist\Win\orca-config.lua：仅在目标缺失时
+# 复制，已存在的 dist\Win\orca-config.lua 是用户手写/配置界面保存过的便携配置，绝不
+# 覆盖（否则会冲掉用户现场编辑）。程序只在 exe 同目录读 orca-config.lua，故放 dist\Win 根。
+# 只清理 dist 根目录的历史遗留配置（旧版脚本曾在根下生成过）。
 if (Test-Path "dist\orca-config.lua") {
     Remove-Item "dist\orca-config.lua" -Force
+}
+$cfgSeed = "dist\Config\orca-config.lua"
+if (Test-Path $cfgSeed) {
+    if (-not (Test-Path "$DistDir\orca-config.lua")) {
+        Copy-Item $cfgSeed "$DistDir\orca-config.lua" -Force
+        Write-Host "==> 已从 dist\Config 播种默认配置：orca-config.lua"
+    } else {
+        Write-Host "==> dist\Win\orca-config.lua 已存在，保留用户便携配置不覆盖"
+    }
+} else {
+    Write-Host "警告：缺少 dist\Config\orca-config.lua，便携包将走程序首启自生成配置" -ForegroundColor Yellow
 }
 
 # 附带 starship 二进制（与 build.sh 的 fetch_starship 保持一致）：
@@ -107,10 +120,12 @@ if (-not $starshipVer) {
     # - starship.toml：gruvbox powerline 预设，本机经 STARSHIP_CONFIG 引用，
     #   SSH 注入时也上传到远端；
     # - starship.exe：Windows 版，本机 PowerShell 启动菜单引用（Issue/1.png）。
-    if (Test-Path "assets\starship.toml") {
-        Copy-Item "assets\starship.toml" "$DistDir\starship\starship.toml" -Force
+    # starship.toml 取自 dist\Config（构建配置母本），放进 starship\ 子目录供
+    # starship 经 STARSHIP_CONFIG 引用；与 orca-config.lua 不同，它是托管资产，每次构建刷新。
+    if (Test-Path "dist\Config\starship.toml") {
+        Copy-Item "dist\Config\starship.toml" "$DistDir\starship\starship.toml" -Force
     } else {
-        Write-Host "警告：缺少 assets\starship.toml，starship 提示符将使用出厂默认样式" -ForegroundColor Yellow
+        Write-Host "警告：缺少 dist\Config\starship.toml，starship 提示符将使用出厂默认样式" -ForegroundColor Yellow
     }
 
     $base = "https://github.com/starship/starship/releases/download/v$starshipVer"
