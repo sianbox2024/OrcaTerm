@@ -23,11 +23,13 @@ mkdir -p Temp
 printf "%s\t%s\t%s\t%s\n" "$BUILD_ID" "$GIT_HASH" "$(date '+%Y-%m-%d %H:%M:%S')" "$PROFILE" >> Temp/build-history.log
 echo "构建号：build$BUILD_ID"
 
-# 2. 分发目录（硬规则）：dist 根只保留 Linux / Win 两个子目录，
-#   - dist/Linux：在 Linux 上交叉编译的最终产物（本脚本写入）；
-#   - dist/Win  ：在 Windows 本机直接编译的最终产物（build.ps1 写入）。
+# 2. 分发目录（硬规则）：dist 根只保留 Config / Linux / Win 三项，
+#   - dist/Config：跨平台通用的配置母本目录（orca-config.lua + starship.toml）；
+#   - dist/Linux ：在 Linux 上交叉编译的最终产物（本脚本写入）；
+#   - dist/Win   ：在 Windows 本机直接编译的最终产物（build.ps1 写入）。
 # 每个子目录都是可独立拷走的自包含便携包，starship/ 也随包放在各自子目录里。
 DIST_DIR="dist/Linux"
+CFG_SRC_DIR="$ROOT_DIR/dist/Config"
 
 # 设置构建参数与产物目录
 CARGO_FLAGS=("--target" "$TARGET")
@@ -80,14 +82,17 @@ fetch_starship() {
     printf %s "$ver" > "$DIST_DIR/starship/.version"
 
     # starship 相关产物统一放 <分发表>/starship/（本机 PowerShell 与远端注入共用）：
-    # - starship.toml：gruvbox powerline 预设（Issue/starship.toml），本机经
+    # - starship.toml：gruvbox powerline 预设（配置母本 dist/Config/starship.toml），本机经
     #   STARSHIP_CONFIG 引用，SSH 注入时也上传到远端；
     # - starship.exe：Windows 版，本机 PowerShell 启动菜单经
     #   & '…\starship\starship.exe' init powershell 引用（Issue/1.png）。
-    if [ -f "$ROOT_DIR/assets/starship.toml" ]; then
-        cp -f "$ROOT_DIR/assets/starship.toml" "$DIST_DIR/starship/starship.toml"
+    # starship.toml 取自 dist/Config（配置母本），与 orca-config.lua 不同：
+    # 它是托管资产，每次构建都刷新，不做"已存在则保留"。
+    if [ -f "$CFG_SRC_DIR/starship.toml" ]; then
+        mkdir -p "$DIST_DIR/starship"
+        cp -f "$CFG_SRC_DIR/starship.toml" "$DIST_DIR/starship/starship.toml"
     else
-        echo "==> 警告：缺少 assets/starship.toml，starship 提示符将使用出厂默认样式"
+        echo "==> 警告：缺少 dist/Config/starship.toml，starship 提示符将使用出厂默认样式"
     fi
 
     local base="https://github.com/starship/starship/releases/download/v$ver"
@@ -193,8 +198,23 @@ fetch_starship
 cp -f "$SRC/orca-term-gui.exe" "$DIST_DIR/"
 cp -f "$SRC/orca-term.exe" "$DIST_DIR/"
 cp -f "$CONFIG_UI_SRC/orca-term-config-ui.exe" "$DIST_DIR/"
-# 不再随包生成 orca-config.lua（避免覆盖用户配置或强制生成配置文件）
-# 不随包生成 orca-config.lua：程序首启自行生成，避免覆盖用户配置
+# dist/Config 是配置母本目录（orca-config.lua + starship.toml）。构建时把其中的
+# orca-config.lua 作为便携包默认配置播种到 dist/Linux/orca-config.lua：仅在目标缺失时
+# 复制，已存在的 dist/Linux/orca-config.lua 是用户手写/配置界面保存过的便携配置，
+# 绝不覆盖（否则会冲掉用户现场编辑）。程序只在 exe 同目录读 orca-config.lua，故放 dist/Linux 根。
+if [ -f "dist/orca-config.lua" ]; then
+    rm -f "dist/orca-config.lua"
+fi
+if [ -f "$CFG_SRC_DIR/orca-config.lua" ]; then
+    if [ ! -f "$DIST_DIR/orca-config.lua" ]; then
+        cp -f "$CFG_SRC_DIR/orca-config.lua" "$DIST_DIR/orca-config.lua"
+        echo "==> 已从 dist/Config 播种默认配置：orca-config.lua"
+    else
+        echo "==> $DIST_DIR/orca-config.lua 已存在，保留用户便携配置不覆盖"
+    fi
+else
+    echo "==> 警告：缺少 dist/Config/orca-config.lua，便携包将走程序首启自生成配置"
+fi
 
 # 复制 ConPTY 运行时依赖
 cp -f "assets/windows/conhost/conpty.dll" "$DIST_DIR/"
