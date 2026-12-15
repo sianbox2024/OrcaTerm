@@ -587,7 +587,7 @@ impl ConfigUi {
                 });
             }
             // SSH 输入框 = 草案暂存区：不实时写回 SshConnection，仅触发重绘
-            // （私钥路径「文件存在」指示器），点「添加连接」/「应用修改」时才收集。
+            // （私钥路径「文件存在」指示器），点「添加连接」/「应用修改」或保存时自动收集。
             for entity in [
                 &self.ssh_name_input,
                 &self.ssh_host_input,
@@ -727,7 +727,121 @@ impl ConfigUi {
         self.sync_inputs(cx);
     }
 
+    /// 保存前自动提交所有编辑器草案：用户改了 SSH 连接 / 发送指令 / 键位后
+    /// 没点「应用修改」/「应用绑定」就直接「保存并关闭」，此处兜底把草案
+    /// 写回对应数据结构，确保落盘的是用户看到的内容，绝不静默丢改动。
+    /// 校验失败（空指令、非法修饰键等）在顶部错误横幅给出原因并中止保存，
+    /// 返回 false；全部提交成功返回 true。
+    fn commit_pending_drafts(&mut self, cx: &mut Context<Self>) -> bool {
+        // ---- SSH 连接编辑器 ----
+        if let Some(i) = self.selected_ssh {
+            if i < self.ssh_conns.len() {
+                // 编辑已有连接：草案直接写回选中条目
+                let draft = self.ssh_conn_from_editor(cx);
+                self.ssh_conns[i] = draft;
+                self.dirty += 1;
+            }
+        } else {
+            // 新建草案：只要有内容字段非空就入列；全空（新建后未填）则跳过
+            let nonempty =
+                |cx: &App, slot: &Option<Entity<TextInput>>| -> bool {
+                    slot.as_ref()
+                        .map(|e| !e.read(cx).content.trim().is_empty())
+                        .unwrap_or(false)
+                };
+            let has_content = nonempty(cx, &self.ssh_name_input)
+                || nonempty(cx, &self.ssh_host_input)
+                || nonempty(cx, &self.ssh_user_input)
+                || nonempty(cx, &self.ssh_key_input)
+                || nonempty(cx, &self.ssh_cmd_input)
+                || nonempty(cx, &self.ssh_sftp_input);
+            if has_content {
+                let draft = self.ssh_conn_from_editor(cx);
+                self.ssh_conns.push(draft);
+                self.dirty += 1;
+            }
+        }
+
+        // ---- 发送指令编辑器 ----
+        if let Some(i) = self.selected_tab_cmd {
+            if i < self.tab_cmds.len() {
+                match self.tab_cmd_from_editor(cx) {
+                    Some(cmd) => {
+                        self.tab_cmds[i] = cmd;
+                        self.dirty += 1;
+                    }
+                    None => {
+                        self.error = Some("指令内容不能为空：请在「指令」框填写要发送的命令".into());
+                        cx.notify();
+                        return false;
+                    }
+                }
+            }
+        } else if let Some(cmd) = self.tab_cmd_from_editor(cx) {
+            // 新建草案：指令非空才入列
+            self.tab_cmds.push(cmd);
+            self.dirty += 1;
+        }
+
+        // ---- 键位编辑器 ----
+        let kb_action = self
+            .custom_action
+            .clone()
+            .or_else(|| {
+                self.edit_action.map(|idx| {
+                    let (n, a, _) = EDITABLE_ACTIONS[idx];
+                    (n.to_string(), a.to_string())
+                })
+            });
+        if let Some((name, arg)) = kb_action {
+            let mods_raw = self
+                .edit_mods_input
+                .as_ref()
+                .map(|e| e.read(cx).content.to_string())
+                .unwrap_or_default();
+            let key_raw = self
+                .edit_key_input
+                .as_ref()
+                .map(|e| e.read(cx).content.to_string())
+                .unwrap_or_default();
+            // 空输入 = 合法未绑定/删除后状态，跳过（绝不静默报错）
+            if !mods_raw.trim().is_empty() || !key_raw.trim().is_empty() {
+                let mods = match normalize_mods(&mods_raw) {
+                    Ok(m) => m,
+                    Err(token) => {
+                        self.error = Some(format!(
+                            "键位编辑：无法识别的修饰键「{token}」（可用 CTRL/SHIFT/ALT/SUPER，分隔符用 + 或 |，或点「录入按键」）"
+                        ));
+                        cx.notify();
+                        return false;
+                    }
+                };
+                let key = match normalize_key(&key_raw) {
+                    Ok(k) => k,
+                    Err(msg) => {
+                        self.error = Some(format!("键位编辑：{msg}"));
+                        cx.notify();
+                        return false;
+                    }
+                };
+                let current = (keybinds::norm_mods(&mods), key.to_lowercase());
+                // 与基线相同 → 用户没改键，跳过（避免无谓 upsert / 误触发恢复默认）
+                if self.keybind_baseline_combo(&name, &arg) != Some(current) {
+                    // 委托 apply_binding 提交，复用其 upsert / 恢复默认 / 禁用占位语义
+                    self.apply_binding(cx);
+                }
+            }
+        }
+        true
+    }
+
     fn save(&mut self, _: &MouseDownEvent, _w: &mut Window, cx: &mut Context<Self>) {
+        // 保存前自动提交编辑器草案（SSH / 发送指令 / 键位），用户无需先点
+        // 「应用修改」/「应用绑定」——直接「保存并关闭」即落盘所见内容。
+        // 校验失败时在顶部横幅给出原因并中止保存。
+        if !self.commit_pending_drafts(cx) {
+            return;
+        }
         let path = self.path.clone();
         // to_lua / emit_bindings 内部会先发 `local wezterm = require 'wezterm'\n`；
         // 我们的统一头已经声明过同名 local，剥掉内层声明避免第二次 `local config` shadow 掉 builder。
@@ -1635,6 +1749,25 @@ impl ConfigUi {
             .any(|b| b.is_disable() && b.combo() == target)
     }
 
+    /// 计算某动作当前生效的组合键基线（编辑器预填值）：自定义条目优先，
+    /// 否则取仍生效的默认键；两者皆无 → None（未绑定）。
+    /// 保存时自动提交键位草案用它判断「用户是否真的改了键」——
+    /// 与基线相同则跳过，避免无谓 upsert / 误触发恢复默认分支。
+    fn keybind_baseline_combo(&self, name: &str, arg: &str) -> Option<(String, String)> {
+        if let Some(i) = self.binding_index_for(name, arg) {
+            if i < self.bindings.len() {
+                let b = &self.bindings[i];
+                return Some((keybinds::norm_mods(&b.mods), b.key.to_lowercase()));
+            }
+        }
+        if let Some((_, dm, dk)) = keybinds::default_binding_for_action(name, arg) {
+            if !self.combo_is_disabled(&dm, &dk) {
+                return Some((keybinds::norm_mods(&dm), dk.to_lowercase()));
+            }
+        }
+        None
+    }
+
     /// 按动作 (name,arg) 落定第一步选择：清单内→高亮标签；清单外→暂存原样。
     fn set_action_target_from(&mut self, name: &str, arg: &str) {
         match EDITABLE_ACTIONS.iter().position(|(n, a, _)| *n == name && *a == arg) {
@@ -1877,6 +2010,9 @@ impl ConfigUi {
                     action_arg: String::new(),
                 });
                 // selected_default 保持 Some(j)：按钮随即变为「恢复默认」
+                // 清空录入框：残留的默认组合键会被保存时自动提交误判为「录回默认键」，
+                // 从而撤销刚做的禁用——清空后空输入=合法禁用态，跳过自动提交。
+                self.clear_edit_inputs(cx);
             }
             DeleteTarget::DefaultRestore(j) => {
                 let (dm, dk, _) = keybinds::DEFAULT_BINDINGS[j];
@@ -2366,7 +2502,7 @@ impl ConfigUi {
             )
             .child(
                 div().text_size(px(11.)).text_color(theme::fg_dim())
-                    .child("新增：先在上方填写各项，点「添加连接」才入列；修改：选中连接 → 改字段 → 点「应用修改」；「新建」清空编辑器重新填写。"),
+                    .child("新增：先在上方填写各项，点「添加连接」才入列；修改：选中连接 → 改字段，保存时自动生效；「新建」清空编辑器重新填写。"),
             )
             .child(
                 div().text_size(px(11.)).text_color(theme::fg_dim())
@@ -2497,7 +2633,7 @@ impl ConfigUi {
             KeyRowKind::EmptyHint => div()
                 .h(px(24.)).w_full().flex().items_center()
                 .text_size(px(11.)).text_color(theme::fg_dim())
-                .child("尚无自定义键位：在下方选动作、录按键后，点「应用绑定」入列。")
+                .child("尚无自定义键位：在下方选动作、录按键，保存时自动入列；也可点「应用绑定」立即生效。")
                 .into_any_element(),
         }
     }
