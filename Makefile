@@ -1,4 +1,4 @@
-.PHONY: all fmt build check test docs servedocs
+.PHONY: all fmt build check test
 
 all: build
 
@@ -21,9 +21,3 @@ build:
 
 fmt:
 	cargo +nightly fmt
-
-docs:
-	ci/build-docs.sh
-
-servedocs:
-	ci/build-docs.sh serve
