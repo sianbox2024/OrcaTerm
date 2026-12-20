@@ -200,7 +200,9 @@ fn main() {
         let icon_image = image::load_from_memory(icon_data).ok().map(|img| img.to_rgba8());
 
         let bounds = Bounds::centered(None, size(px(1400.), px(900.)), cx);
-        cx.open_window(
+        // GPUI 0.3 起 open_window 返回 Task<Result<..>>，须 spawn 后 await；
+        // 与上游 zed / gpui_platform 示例一致：失败打日志后退出。
+        let opening = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 titlebar: Some(gpui::TitlebarOptions {
@@ -209,14 +211,21 @@ fn main() {
                 }),
                 ..Default::default()
             },
-            |window, cx| {
+            // GPUI 0.3 的 open_window 闭包签名要求 'static，须 move 接管 icon_image
+            move |window, cx| {
                 if let Some(rgba) = icon_image.as_ref() {
                     set_window_icon(window, rgba);
                 }
                 cx.new(|cx| ConfigUi::new(config_path, page_rx, cx))
             },
-        )
-        .unwrap();
+        );
+        cx.spawn(async move |cx| {
+            if let Err(error) = opening.await {
+                eprintln!("orca-term-config-ui: failed to open window: {error:?}");
+                cx.update(|cx| cx.quit());
+            }
+        })
+        .detach();
     });
 }
 

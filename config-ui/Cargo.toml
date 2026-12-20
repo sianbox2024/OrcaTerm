@@ -6,11 +6,13 @@ build = "build.rs"
 
 # 独立 workspace：与主程序隔离构建——freetype links 冲突使 gpui 与 wezterm-font
 # 无法共存于同一依赖图（ADR 0001）。经 path 依赖复用 config-ui-core。
+# gpui 自 Zed 1.2x 起拆到独立仓库 zed-industries/gpui 并改为 git 依赖，
+# rev 与 Ref-src/zed 的 workspace 锁定保持一致（见 Ref-src/zed/Cargo.toml 的 GPUI crates 段）。
 [workspace]
 
 [dependencies]
-gpui = { path = "../Ref-src/zed/crates/gpui" }
-gpui_platform = { path = "../Ref-src/zed/crates/gpui_platform" }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false, features = ["image"] }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "ae352876787d0f3ec39592b7ba8fc6186eb4700e", default-features = false, features = ["image"] }
 config-ui-core = { path = "../config-ui-core" }
 serde_json = "1.0"
 unicode-segmentation = "1.12"

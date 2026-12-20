@@ -50,17 +50,9 @@ fix_openssl_symlinks() {
     done || true
 }
 
-# 辅助函数：将 assets/windows/shaders_bytes.rs 补充到现有的 gpui_windows 构建缓存
-sync_shaders_to_out_dirs() {
-    local shader_src="$ROOT_DIR/assets/windows/shaders_bytes.rs"
-    if [ -f "$shader_src" ]; then
-        find "$ROOT_DIR" -type d -path "*/build/gpui_windows-*/out" 2>/dev/null | while read -r out_dir; do
-            if [ ! -f "$out_dir/shaders_bytes.rs" ]; then
-                cp -f "$shader_src" "$out_dir/"
-            fi
-        done || true
-    fi
-}
+# 注：GPUI 0.3 起独立仓库化（zed-industries/gpui），原先给 gpui_windows 注入的
+# shaders_bytes.rs 回退补丁（目标文件 Ref-src/zed/crates/gpui_windows/build.rs）
+# 已随旧树消失，整段删除，assets/windows/shaders_bytes.rs 不再被引用。
 
 # 辅助函数：下载 starship 静态 musl 二进制到 <分发表>/starship/，
 # 供 SSH 提示符注入在离线环境使用（连接时优先从程序同目录取）；
@@ -136,38 +128,7 @@ fetch_starship() {
     fi
 }
 
-# 3. 准备 gpui 交叉编译补丁（着色器回退）
-GPUI_BUILD_RS="$ROOT_DIR/Ref-src/zed/crates/gpui_windows/build.rs"
-if [ -f "$GPUI_BUILD_RS" ]; then
-    if ! grep -q "shaders_bytes.rs fallback" "$GPUI_BUILD_RS"; then
-        python3 - << 'EOF'
-import os
-build_rs = "Ref-src/zed/crates/gpui_windows/build.rs"
-if os.path.exists(build_rs):
-    with open(build_rs, "r", encoding="utf-8") as f:
-        content = f.read()
-    patch = '''
-    // shaders_bytes.rs fallback for cross-compilation
-    let out_dir = std::env::var("OUT_DIR").unwrap();
-    let target_shader = std::path::Path::new(&out_dir).join("shaders_bytes.rs");
-    if !target_shader.exists() {
-        let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        let fallback_shader = manifest_dir.join("../../../../assets/windows/shaders_bytes.rs");
-        if fallback_shader.exists() {
-            let _ = std::fs::copy(&fallback_shader, &target_shader);
-        }
-    }
-'''
-    if "fn main() {" in content:
-        content = content.replace("fn main() {", "fn main() {" + patch, 1)
-        with open(build_rs, "w", encoding="utf-8") as f:
-            f.write(content)
-        print("==> 已为 gpui_windows 注入跨平台着色器回退补丁")
-EOF
-    fi
-fi
-
-# 4. 编译主工程 (带 OpenSSL 失败自动修复重试)
+# 3. 编译主工程 (带 OpenSSL 失败自动修复重试)
 echo "==> 正在编译主工程 (orca-term)..."
 fix_openssl_symlinks
 if ! cargo build "${CARGO_FLAGS[@]}"; then
@@ -180,11 +141,9 @@ fi
 echo "==> 正在编译 config-ui..."
 (
     cd config-ui
-    sync_shaders_to_out_dirs
     fix_openssl_symlinks
     if ! cargo build "${CARGO_FLAGS[@]}"; then
-        echo "==> config-ui 构建中断，同步着色器并重试..."
-        sync_shaders_to_out_dirs
+        echo "==> config-ui 构建中断，修复软链接后重试..."
         fix_openssl_symlinks
         cargo build "${CARGO_FLAGS[@]}"
     fi
