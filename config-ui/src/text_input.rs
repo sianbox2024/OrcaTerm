@@ -607,7 +607,7 @@ impl gpui::Element for TextElement {
                         point(bounds.left() + cursor_pos - scroll_x, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
-                    theme::accent(),
+                    theme::cursor(),
                 )),
             )
         } else {
@@ -633,7 +633,7 @@ impl gpui::Element for TextElement {
                             bounds.bottom(),
                         ),
                     ),
-                    theme::accent_dim(),
+                    theme::selection_bg(),
                 )),
                 None,
             )
@@ -703,7 +703,7 @@ impl gpui::Element for TextElement {
 }
 
 impl Render for TextInput {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut d = div().flex().w_full();
         if self.disabled {
             // 禁用态：只保留外观，摘掉全部交互接线（焦点/鼠标/键位 action）。
@@ -731,14 +731,24 @@ impl Render for TextInput {
                 .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
                 .on_mouse_move(cx.listener(Self::on_mouse_move));
         }
-        d.bg(theme::bg_elevated())
+        let focused = !self.disabled && self.focus_handle.is_focused(window);
+        d.bg(if self.disabled {
+            theme::bg_soft()
+        } else {
+            theme::input_bg()
+        })
             .border_1()
-            .border_color(theme::border())
-            .rounded_sm()
-            .px_2()
+            .border_color(if focused {
+                theme::accent()
+            } else {
+                theme::border()
+            })
+            .rounded(px(12.))
+            .px_3()
             .py_1()
             .line_height(px(22.))
             .text_size(px(13.))
+            .text_color(theme::fg_main())
             .child(TextElement {
                 input: cx.entity(),
             })

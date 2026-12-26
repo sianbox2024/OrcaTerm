@@ -768,7 +768,7 @@ mod tests {
     }
 
     /// 首启自动生成的默认配置必须能通过真实加载链路，且默认值符合产品要求：
-    /// 默认程序 pwsh、Aardvark Blue、右键智能复制/粘贴开、launch_menu 四项（后两项提权）。
+    /// 默认程序 pwsh、Orca Silk、右键智能复制/粘贴开、launch_menu 四项（后两项提权）。
     #[test]
     fn generated_default_orca_config_loads_with_expected_defaults() {
         let src = config::Config::default_orca_config_lua();
@@ -776,7 +776,10 @@ mod tests {
         let loaded =
             crate::load::load_from_source(&src, std::path::Path::new("orca-config.lua")).unwrap();
         let cfg = &loaded.config;
-        assert_eq!(cfg.color_scheme.as_deref(), Some("Aardvark Blue"));
+        assert_eq!(
+            cfg.color_scheme.as_deref(),
+            Some(config::ORCA_SILK_SCHEME_NAME)
+        );
         // default_prog 由首启模板在生成时运行时探测（%PWSH_ARGS%），**不能断言
         // 某个具体安装路径**——换机器/换安装方式必然失效。改为断言与探测结果
         // 一致：探测到 pwsh 7 → 绝对路径 + -NoLogo；否则 → powershell.exe。

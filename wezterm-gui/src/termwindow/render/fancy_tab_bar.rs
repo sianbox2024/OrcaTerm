@@ -25,17 +25,17 @@ pub mod iconfont_glyph {
     pub const SEND: char = '\u{e6e4}';
 }
 
-/// 标签栏按钮（+/齿轮/复制/SFTP）的图标默认蓝色；
-/// hover 时稍微提亮。复制成功反馈期图标转绿色。
+/// 标签栏按钮（+/齿轮/复制/SFTP）的图标默认使用 Orca Silk 的 Display Blue；
+/// hover 时提亮为浅蓝。复制成功反馈期图标转为 Fan Aqua。
 /// SFTP 按钮在非 SSH 标签下灰色不可用。
 /// sRGB 值，构造时需经 to_linear() 转换。
 mod button_colors {
     use ::window::color::LinearRgba;
 
-    pub const ICON_BLUE: [u8; 3] = [0x2f, 0x81, 0xf7];
-    pub const ICON_BLUE_HOVER: [u8; 3] = [0x5a, 0x9d, 0xf9];
-    pub const ICON_GREEN: [u8; 3] = [0x3f, 0xb9, 0x50];
-    pub const ICON_DIM: [u8; 3] = [0x5d, 0x66, 0x73];
+    pub const ICON_BLUE: [u8; 3] = [0x6f, 0xa6, 0xd2];
+    pub const ICON_BLUE_HOVER: [u8; 3] = [0x96, 0xc4, 0xe4];
+    pub const ICON_GREEN: [u8; 3] = [0x62, 0xc5, 0xbe];
+    pub const ICON_DIM: [u8; 3] = [0x8a, 0x80, 0x7a];
 
     fn linear(rgb: [u8; 3]) -> LinearRgba {
         LinearRgba::with_srgba(rgb[0], rgb[1], rgb[2], 0xff)
@@ -109,12 +109,15 @@ impl crate::TermWindow {
         let icon_font = self.fonts.icon_font()?;
         let metrics = RenderMetrics::with_font_metrics(&font.metrics());
         let items = self.tab_bar.items();
+        // 与经典标签栏（TermWindow::update_title / TabBarState::new）保持同一来源：
+        // 先取配色方案里的 tab_bar，再取 config.colors.tab_bar 的覆盖项。
+        // 此前这里只读 config.colors.tab_bar，配色方案自带的标签栏颜色在花式
+        // 标签栏上会被静默忽略。
         let colors = self
             .config
-            .colors
-            .as_ref()
-            .and_then(|c| c.tab_bar.as_ref())
-            .cloned()
+            .resolved_palette
+            .tab_bar
+            .clone()
             .unwrap_or_else(TabBarColors::default);
 
         let mut left_status = vec![];

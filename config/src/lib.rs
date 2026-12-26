@@ -168,6 +168,10 @@ pub fn build_default_schemes() -> HashMap<String, Palette> {
             color_schemes.insert(alias, scheme.colors.clone());
         }
     }
+    // OrcaTerm 自有主题：不放入自动生成的 scheme_data.rs，避免被同步脚本覆盖。
+    let orca_silk = ColorSchemeFile::from_toml_str(ORCA_SILK_SCHEME_TOML)
+        .expect("built-in Orca Silk color scheme must be valid TOML");
+    color_schemes.insert(ORCA_SILK_SCHEME_NAME.to_string(), orca_silk.colors);
     color_schemes
 }
 

@@ -11,12 +11,12 @@ use config_ui_core::form::FormState;
 use config_ui_core::keybinds::{self, Binding};
 use config_ui_core::load::{LoadError, config_to_json, load_from_source};
 use config_ui_core::scheme_prefs::{SchemePrefs, default_state_path};
-use config_ui_core::schemes::{SchemeInfo, builtin_schemes, curated_schemes};
+use config_ui_core::schemes::{SchemeInfo, catalog_schemes, curated_schemes};
 use config_ui_core::settings::{self, Kind, SettingValue, SETTINGS};
 use config_ui_core::ssh::{self, SshConnection};
 use config_ui_core::tab_commands::{self, TabButtonCommand};
 use gpui::{
-    actions, div, prelude::*, px, rgb, size, uniform_list, AnyElement, App, Bounds, Context, Entity,
+    actions, div, prelude::*, px, rgb, rgba, size, uniform_list, AnyElement, App, Bounds, Context, Entity,
     Focusable, KeyBinding, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Rgba, ScrollStrategy, UniformListScrollHandle, Window, WindowBounds, WindowOptions,
 };
@@ -66,6 +66,99 @@ fn slider_value_box(text: String) -> gpui::Div {
 /// 文本框行右侧占位：与滑条数值同宽，让文本框右沿与滑条轨道右沿对齐。
 fn slider_spacer() -> gpui::Div {
     div().w(px(64.)).flex_shrink_0()
+}
+
+/// 侧栏底部的五色图例：每个色块是一个小胶囊，名称与 HEX 与参考色卡一致。
+fn palette_legend() -> impl IntoElement {
+    div()
+        .flex()
+        .flex_col()
+        .gap_1()
+        .children(theme::ORCA_PALETTE.iter().map(|swatch| {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .px_2()
+                .py_1()
+                .rounded_full()
+                .bg(theme::surface_on_dark())
+                .child(
+                    div()
+                        .w(px(24.))
+                        .h(px(12.))
+                        .flex_shrink_0()
+                        .rounded_full()
+                        .bg(rgb(swatch.color))
+                        .border_1()
+                        .border_color(theme::border_on_dark()),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(11.))
+                        .text_color(theme::fg_on_dark())
+                        .child(swatch.name),
+                )
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .font_family("JetBrains Mono")
+                        .text_size(px(9.))
+                        .text_color(theme::fg_on_dark_dim())
+                        .child(swatch.hex),
+                )
+        }))
+}
+
+/// 「关于」页的五张完整色卡，直接复用参考图的名称、HEX 与前后景关系。
+fn palette_cards() -> impl IntoElement {
+    div()
+        .flex()
+        .flex_wrap()
+        .gap_3()
+        .children(theme::ORCA_PALETTE.iter().map(|swatch| {
+            let fg = if swatch.dark_text {
+                theme::velvet_ink()
+            } else {
+                theme::silk_cream()
+            };
+            div()
+                .w(px(196.))
+                .h(px(112.))
+                .p_3()
+                .flex()
+                .flex_col()
+                .justify_between()
+                .rounded(px(18.))
+                .bg(rgb(swatch.color))
+                .border_1()
+                .border_color(rgba(0xFFFFFF29))
+                .shadow_md()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_0p5()
+                        .text_color(fg)
+                        .child(
+                            div()
+                                .font_family("Georgia")
+                                .text_size(px(17.))
+                                .font_weight(gpui::FontWeight::BOLD)
+                                .child(swatch.name),
+                        )
+                        .child(div().text_size(px(10.)).opacity(0.82).child(swatch.role)),
+                )
+                .child(
+                    div()
+                        .font_family("JetBrains Mono")
+                        .text_size(px(11.))
+                        .text_color(fg)
+                        .child(swatch.hex),
+                )
+        }))
 }
 
 /// 默认键绑定动作的中文翻译映射
@@ -275,10 +368,13 @@ struct ConfigUi {
     color_scheme_input: Option<Entity<TextInput>>,
     scheme_search: Option<Entity<TextInput>>,
     scheme_filter: String,
-    /// 精选方案（按精选目录顺序），默认展示
+    /// 精选方案（按精选目录顺序），供「精选」视图使用
     schemes: Vec<SchemeInfo>,
-    /// 全部内置方案（1001 个），非空搜索时按原名匹配
+    /// 全部内置方案（精选方案已套用中文名与说明），供「全部方案」视图与搜索使用
     all_schemes: Vec<SchemeInfo>,
+    /// 配色页是否显示全部内置方案；默认是，恢复「打开就能看到很多方案」的浏览体验，
+    /// 「精选」作为可选筛选保留。
+    show_all_schemes: bool,
     /// 收藏 + 最近使用状态（exe 同目录 orca-ui-state.json）
     scheme_prefs: SchemePrefs,
     // 组6 键绑定
@@ -355,7 +451,8 @@ impl ConfigUi {
             scheme_search: None,
             scheme_filter: String::new(),
             schemes: curated_schemes(),
-            all_schemes: builtin_schemes(),
+            all_schemes: catalog_schemes(),
+            show_all_schemes: true,
             scheme_prefs: default_state_path()
                 .map(|p| SchemePrefs::load(&p))
                 .unwrap_or_default(),
@@ -1006,30 +1103,67 @@ impl ConfigUi {
 
     fn render_action_bar(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
-            .h(px(40.))
+            .h(px(72.))
+            .flex_shrink_0()
             .flex()
             .items_center()
             .justify_between()
-            .px_3()
-            .bg(theme::bg_panel())
+            .px(px(24.))
+            .bg(theme::bg_base())
             .border_b_1()
-            .border_color(theme::border())
+            .border_color(theme::border_on_dark())
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .child(
                         div()
-                            .text_size(px(13.))
-                            .text_color(theme::fg_main())
-                            .child("orca-term 配置编辑器"),
+                            .size(px(38.))
+                            .rounded_full()
+                            .bg(theme::silk_cream())
+                            .border_1()
+                            .border_color(theme::bg_soft())
+                            .shadow_md()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .font_family("Georgia")
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(19.))
+                            .text_color(theme::velvet_ink())
+                            .child("O"),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_0p5()
+                            .child(
+                                div()
+                                    .text_size(px(18.))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme::fg_on_dark())
+                                    .child("orca-term 配置编辑器"),
+                            )
+                            .child(
+                                div()
+                                    .font_family("Georgia")
+                                    .text_size(px(10.))
+                                    .text_color(theme::fg_on_dark_dim())
+                                    .child("ORCA SILK · 奶油色卡主题"),
+                            ),
                     )
                     .when(self.dirty > 0, |d| {
                         d.child(
                             div()
+                                .px_2()
+                                .py_0p5()
+                                .rounded_full()
+                                .bg(theme::vermilion())
+                                .text_color(theme::silk_cream())
                                 .text_size(px(11.))
-                                .text_color(theme::accent())
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .child("● 未保存"),
                         )
                     }),
@@ -1038,32 +1172,38 @@ impl ConfigUi {
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap_3()
                     .child(
                         div()
                             .id("btn-reset")
-                            .px_3()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(theme::bg_elevated())
+                            .px(px(18.))
+                            .py_2()
+                            .rounded_full()
+                            .bg(theme::surface_on_dark())
                             .border_1()
-                            .border_color(theme::border())
-                            .text_color(theme::fg_main())
-                            .text_size(px(12.))
+                            .border_color(theme::border_on_dark())
+                            .text_color(theme::fg_on_dark())
+                            .text_size(px(13.))
                             .cursor_pointer()
+                            .hover(|s| s.bg(rgba(0xEBD9B62E)))
                             .child("放弃改动")
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::reset)),
                     )
                     .child(
                         div()
                             .id("btn-save")
-                            .px_3()
-                            .py_1p5()
-                            .rounded_md()
-                            .bg(theme::accent())
-                            .text_color(theme::fg_main())
-                            .text_size(px(12.))
+                            .px(px(22.))
+                            .py_2()
+                            .rounded_full()
+                            .bg(theme::fan_aqua())
+                            .border_1()
+                            .border_color(theme::accent_hover())
+                            .shadow_md()
+                            .text_color(theme::velvet_ink())
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_size(px(13.))
                             .cursor_pointer()
+                            .hover(|s| s.bg(theme::accent_hover()))
                             .child("保存并关闭")
                             .on_mouse_down(MouseButton::Left, cx.listener(Self::save)),
                     ),
@@ -1072,37 +1212,62 @@ impl ConfigUi {
 
     fn render_sidebar(&self, cx: &Context<Self>) -> impl IntoElement {
         div()
-            .w(px(200.))
+            .w(px(236.))
             .flex_shrink_0()
             .h_full()
             .flex()
             .flex_col()
-            .bg(theme::bg_panel())
+            .gap_1()
+            .px(px(14.))
+            .py(px(18.))
+            .bg(theme::bg_sidebar())
             .border_r_1()
-            .border_color(theme::border())
-            .py_2()
+            .border_color(theme::border_on_dark())
             .child(
                 div()
                     .px_3()
-                    .pb_2()
+                    .pb_1()
                     .text_size(px(11.))
-                    .text_color(theme::fg_dim())
-                    .child("配置分组"),
+                    .text_color(theme::fg_on_dark_dim())
+                    .child("配置分组")
+                    .into_any_element(),
             )
             .children(GROUPS.iter().enumerate().map(|(i, name)| {
                 let is_selected = i == self.selected_group;
+                // 侧栏底色就是 Velvet Ink，圆点只轮换前四个高辨识度颜色，避免第五个点隐身。
+                let dot_color = theme::ORCA_PALETTE[i % 4].color;
                 div()
                     .id(gpui::SharedString::from(format!("nav-{i}")))
                     .px_3()
-                    .py_1p5()
+                    .py(px(9.))
+                    .rounded_full()
                     .text_size(px(13.))
                     .cursor_pointer()
-                    .text_color(if is_selected { theme::fg_main() } else { theme::fg_dim() })
-                    .bg(if is_selected { theme::accent_dim() } else { theme::bg_panel() })
-                    .when(!is_selected, |d| d.hover(|s| s.bg(theme::bg_elevated())))
-                    .border_l_2()
-                    .border_color(if is_selected { theme::accent() } else { theme::bg_panel() })
-                    .child(name.to_string())
+                    .when(is_selected, |d| {
+                        d.bg(theme::accent())
+                            .text_color(theme::velvet_ink())
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                    })
+                    .when(!is_selected, |d| {
+                        d.text_color(theme::fg_on_dark()).hover(|s| {
+                            s.bg(theme::surface_on_dark()).text_color(theme::silk_cream())
+                        })
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .size(px(7.))
+                                    .flex_shrink_0()
+                                    .rounded_full()
+                                    .bg(rgb(dot_color))
+                                    .when(is_selected, |d| d.border_1().border_color(theme::velvet_ink())),
+                            )
+                            .child(name.to_string()),
+                    )
                     .on_mouse_down(MouseButton::Left, {
                         let entity = cx.entity();
                         move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
@@ -1114,34 +1279,147 @@ impl ConfigUi {
                     })
             }))
             .child(
-                div().mt_auto().px_3().py_2()
-                    .text_size(px(10.)).text_color(theme::fg_dim())
-                    .child("orca-term · 基于 WezTerm (MIT)"),
+                div()
+                    .mt_auto()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .pt_3()
+                    .child(
+                        div()
+                            .px_3()
+                            .font_family("Georgia")
+                            .text_size(px(11.))
+                            .text_color(theme::fg_on_dark_dim())
+                            .child("ORCA PALETTE"),
+                    )
+                    .child(palette_legend())
+                    .child(
+                        div()
+                            .px_3()
+                            .pt_1()
+                            .text_size(px(10.))
+                            .text_color(theme::fg_on_dark_dim())
+                            .child("orca-term · 基于 WezTerm (MIT)"),
+                    ),
             )
     }
 
     fn render_content(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
-        div().flex_1().flex().flex_col().min_w_0()
+        let group_title = GROUPS
+            .get(self.selected_group)
+            .copied()
+            .unwrap_or("未知分组");
+        div()
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .p(px(18.))
+            .gap_3()
             .when(self.external_changed, |d| {
                 d.child(
-                    div().flex().items_center().gap_3().px_4().py_1()
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .px_4()
+                        .py_2()
+                        .rounded(px(12.))
                         .bg(theme::danger())
                         .child(
-                            div().text_size(px(12.)).text_color(theme::fg_main())
+                            div().text_size(px(12.)).text_color(theme::silk_cream())
                                 .child("配置文件已被外部修改，当前存在未保存的表单改动"),
                         )
                         .child(
-                            btn("放弃表单改动并重载", cx.listener(|this, _: &MouseDownEvent, _, cx| {
-                                this.dirty = 0;
-                                this.external_changed = false;
-                                this.reload_from_disk(cx);
-                                cx.notify();
-                            })),
+                            div()
+                                .px_3()
+                                .py_1()
+                                .rounded_full()
+                                .bg(theme::silk_cream())
+                                .text_color(theme::danger())
+                                .text_size(px(12.))
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .cursor_pointer()
+                                .child("放弃表单改动并重载")
+                                .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                    this.dirty = 0;
+                                    this.external_changed = false;
+                                    this.reload_from_disk(cx);
+                                    cx.notify();
+                                })),
                         ),
                 )
             })
             .child(
-                div().flex_1().p_4().child(self.render_tab(cx)),
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .p(px(24.))
+                    .rounded(px(24.))
+                    .bg(theme::bg_panel())
+                    .text_color(theme::fg_main())
+                    .border_1()
+                    .border_color(theme::silk_cream())
+                    .shadow_2xl()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .pb_3()
+                            .mb_3()
+                            .border_b_1()
+                            .border_color(theme::border())
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_0p5()
+                                    .child(
+                                        div()
+                                            .font_family("Georgia")
+                                            .text_size(px(10.))
+                                            .text_color(theme::accent_text())
+                                            .child("ORCA SILK · SETTINGS"),
+                                    )
+                                    .child(
+                                        div()
+                                            .text_size(px(24.))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(theme::fg_main())
+                                            .child(group_title),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1()
+                                    .children(theme::ORCA_PALETTE.iter().map(|swatch| {
+                                        div()
+                                            .w(px(22.))
+                                            .h(px(10.))
+                                            .rounded_full()
+                                            .bg(rgb(swatch.color))
+                                            .border_1()
+                                            .border_color(rgba(0x48444B33))
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("config-tab-content")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .pr_1()
+                            .child(self.render_tab(cx)),
+                    ),
             )
     }
 
@@ -1387,12 +1665,17 @@ impl ConfigUi {
         let searching = !q.is_empty();
         let selected = self.form.color_scheme.clone();
         let prefs = self.scheme_prefs.clone();
-        // 搜索跨全部内置方案（含各种变体）；平时只展示精选目录，避免相似方案淹没辨识度。
-        let mut list: Vec<SchemeInfo> = if searching {
+        let show_all = self.show_all_schemes;
+        let curated_count = self.schemes.len();
+        let all_count = self.all_schemes.len();
+        // 默认浏览全部内置方案（恢复旧版「打开就很多」的体验）；
+        // 搜索始终覆盖全部方案，不受当前筛选影响。
+        let mut list: Vec<SchemeInfo> = if searching || show_all {
             self.all_schemes
                 .iter()
                 .filter(|s| {
-                    s.name.to_lowercase().contains(&q)
+                    q.is_empty()
+                        || s.name.to_lowercase().contains(&q)
                         || s.display_name.to_lowercase().contains(&q)
                 })
                 .cloned()
@@ -1400,19 +1683,21 @@ impl ConfigUi {
         } else {
             self.schemes.clone()
         };
-        // 当前方案若不在精选目录（例如从搜索里选的变体），补一张置顶，避免选中项凭空消失。
-        if !searching && !selected.is_empty() && !list.iter().any(|s| s.name == selected) {
+        // 当前方案若不在当前列表（例如在「精选」视图里选了一个非精选方案），
+        // 补一张置顶，避免选中项凭空消失。
+        if !show_all && !searching && !selected.is_empty() && !list.iter().any(|s| s.name == selected) {
             if let Some(cur) = self.all_schemes.iter().find(|s| s.name == selected) {
                 list.insert(0, cur.clone());
             }
         }
         // 排序：收藏置顶 → 最近使用 → 其余按目录顺序。
         list.sort_by_key(|s| prefs.rank(&s.name));
+        let visible_count = list.len();
         let grid = div()
-            .flex().flex_wrap().gap_2().content_start()
+            .flex().flex_wrap().gap_3().content_start()
             .h(px(420.)).id("scheme-grid").overflow_y_scroll()
-            .p_2().rounded_md()
-            .bg(theme::bg_panel())
+            .p_3().rounded(px(18.))
+            .bg(theme::bg_soft())
             .border_1().border_color(theme::border())
             .children(list.into_iter().map(|sc| {
                 let entity_select = cx.entity();
@@ -1422,10 +1707,15 @@ impl ConfigUi {
                 let is_selected = selected == sc.name;
                 let is_fav = prefs.is_favorite(&sc.name);
                 let fg = hex_rgb(&sc.foreground);
-                div().relative().w(px(196.)).p_2().rounded_md()
+                div().relative().w(px(196.)).p_3().rounded(px(14.))
                     .bg(hex_rgb(&sc.background))
-                    .when(is_selected, |d| d.border_2().border_color(theme::accent()))
-                    .when(!is_selected, |d| d.border_1().border_color(theme::border()))
+                    .shadow_md()
+                    .when(is_selected, |d| {
+                        d.border_2()
+                            .border_color(theme::accent())
+                            .shadow_lg()
+                    })
+                    .when(!is_selected, |d| d.border_1().border_color(rgba(0x48444B33)))
                     // 只有内容区负责选中；星标是兄弟节点，点它不会冒泡到内容区。
                     .child(
                         div().cursor_pointer()
@@ -1457,10 +1747,11 @@ impl ConfigUi {
                             ),
                     )
                     .child(
-                        div().absolute().top(px(4.)).right(px(4.)).w(px(18.)).h(px(18.))
-                            .flex().items_center().justify_center().rounded_sm().cursor_pointer()
+                        div().absolute().top(px(7.)).right(px(7.)).w(px(22.)).h(px(22.))
+                            .flex().items_center().justify_center().rounded_full().cursor_pointer()
+                            .bg(theme::bg_base())
                             .text_size(px(12.))
-                            .text_color(if is_fav { rgb(0xffc857) } else { theme::fg_dim() })
+                            .text_color(if is_fav { theme::accent() } else { theme::fg_on_dark_dim() })
                             .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
                                 let name = name_star.clone();
                                 entity_star.update(app, |state: &mut ConfigUi, cx| state.toggle_scheme_favorite(&name, cx));
@@ -1480,8 +1771,29 @@ impl ConfigUi {
                     .child(self.input(&self.scheme_search)),
             )
             .child(
+                div().flex().items_center().gap_2()
+                    .child(
+                        segment("scheme-scope-all", &format!("全部方案 {all_count}"), show_all)
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                this.show_all_schemes = true;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        segment("scheme-scope-curated", &format!("精选 {curated_count}"), !show_all)
+                            .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                                this.show_all_schemes = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        div().text_size(px(11.)).text_color(theme::fg_dim())
+                            .child(format!("当前显示 {visible_count} 个 / 共 {all_count} 个")),
+                    ),
+            )
+            .child(
                 div().text_size(px(11.)).text_color(theme::fg_dim())
-                    .child("点 ★ 收藏；收藏置顶，其次按最近使用排序。搜索可查全部内置方案与旧配置名。"),
+                    .child("点 ★ 收藏；收藏置顶，其次按最近使用排序。「全部方案」包含所有内置方案，「精选」只保留代表方案；搜索始终覆盖全部方案与旧配置名。"),
             )
             .child(grid)
             .child(
@@ -1566,13 +1878,58 @@ impl ConfigUi {
     fn render_about_tab(&mut self, _cx: &mut Context<Self>) -> impl IntoElement {
         let pkg_ver = env!("ORCA_GUI_VERSION");
         let pkg_ver = &pkg_ver[..pkg_ver.rfind('.').unwrap_or(pkg_ver.len())];
-        div().flex().flex_col().gap_2().p_2()
+        div().flex().flex_col().gap_4().py_1()
             .child(
-                div().text_size(px(20.)).text_color(theme::fg_main()).child("orca-term"),
+                div().flex().items_end().gap_3()
+                    .child(
+                        div()
+                            .font_family("Georgia")
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(38.))
+                            .text_color(theme::fg_main())
+                            .child("orca-term"),
+                    )
+                    .child(
+                        div()
+                            .mb_1()
+                            .px_3()
+                            .py_1()
+                            .rounded_full()
+                            .bg(theme::accent())
+                            .text_color(theme::velvet_ink())
+                            .font_family("Georgia")
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(11.))
+                            .child("ORCA SILK"),
+                    ),
             )
             .child(
-                div().text_size(px(13.)).text_color(theme::fg_main())
+                div().text_size(px(14.)).text_color(theme::fg_dim())
                     .child(format!("Ver{pkg_ver} build{}", env!("ORCA_BUILD_ID"))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p(px(18.))
+                    .rounded(px(18.))
+                    .bg(theme::bg_soft())
+                    .border_1()
+                    .border_color(theme::border())
+                    .child(
+                        div()
+                            .font_family("Georgia")
+                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_size(px(13.))
+                            .text_color(theme::fg_main())
+                            .child("ORCA PALETTE"),
+                    )
+                    .child(
+                        div().text_size(px(11.)).text_color(theme::fg_dim())
+                            .child("以参考色卡的五种颜色统一配置界面：奶油纸面承载内容，水青负责选中与主操作，蓝色负责层次与焦点，朱砂只用于提醒，丝绒墨收束文字与边框。"),
+                    )
+                    .child(palette_cards()),
             )
             .child(
                 div().text_size(px(11.)).text_color(theme::fg_dim())
@@ -2240,12 +2597,15 @@ impl ConfigUi {
                 .flex()
                 .items_center()
                 .gap_2()
-                .px_2()
-                .py_1()
-                .rounded_sm()
+                .px_3()
+                .py(px(7.))
+                .rounded(px(10.))
                 .cursor_pointer()
-                .when(is_sel, |d| d.bg(theme::bg_elevated()))
-                .when(!is_sel, |d| d.bg(theme::bg_panel()))
+                .when(is_sel, |d| d.bg(theme::selected_row()).text_color(theme::fg_main()))
+                .when(!is_sel, |d| {
+                    d.bg(theme::bg_elevated())
+                        .hover(|s| s.bg(theme::bg_soft()))
+                })
                 .on_mouse_down(
                     MouseButton::Left,
                     move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
@@ -2293,7 +2653,7 @@ impl ConfigUi {
 
         let has_sel = selected.is_some();
         let editor = div().flex_1().min_w_0().flex().flex_col().gap_2()
-            .p_2().rounded_md().bg(theme::bg_panel())
+            .p_3().rounded(px(18.)).bg(theme::bg_elevated())
             .border_1().border_color(theme::border())
             .child(
                 div().flex().items_center().gap_2()
@@ -2323,8 +2683,9 @@ impl ConfigUi {
             .child(
                 div().flex().gap_3()
                     .child(
-                        div().w(px(280.)).flex().flex_col().gap_1().p_2().rounded_md().bg(theme::bg_base())
-                            .child(div().text_size(px(12.)).text_color(theme::fg_main()).child("发送指令列表"))
+                        div().w(px(280.)).flex().flex_col().gap_1().p_3().rounded(px(18.)).bg(theme::bg_soft())
+                            .border_1().border_color(theme::border())
+                            .child(div().text_size(px(12.)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(theme::fg_main()).child("发送指令列表"))
                             .child(list),
                     )
                     .child(editor),
@@ -2415,9 +2776,9 @@ impl ConfigUi {
             // 行背景与箭头在同一个 flex 行里；点击/选中只挂在左侧内容区，
             // 避免箭头点击冒泡到整行时用旧索引重新选中错误条目。
             list = list.child(
-                div().flex().items_center().gap_1().px_2().py_1().rounded_sm()
-                    .when(is_sel, |d| d.bg(theme::bg_elevated()))
-                    .when(!is_sel, |d| d.bg(theme::bg_panel()))
+                div().flex().items_center().gap_1().px_3().py(px(7.)).rounded(px(10.))
+                    .when(is_sel, |d| d.bg(theme::selected_row()))
+                    .when(!is_sel, |d| d.bg(theme::bg_elevated()).hover(|s| s.bg(theme::bg_soft())))
                     .child(
                         div().flex_1().min_w_0().flex().items_center().gap_2().cursor_pointer()
                             .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
@@ -2450,7 +2811,7 @@ impl ConfigUi {
         let has_sel = selected.is_some();
         let key_state = self.ssh_editor_key_state(cx);
         let editor = div().flex_1().min_w_0().flex().flex_col().gap_2()
-            .p_2().rounded_md().bg(theme::bg_panel())
+            .p_3().rounded(px(18.)).bg(theme::bg_elevated())
             .border_1().border_color(theme::border())
             .child(
                 div().flex().items_center().gap_2()
@@ -2482,7 +2843,7 @@ impl ConfigUi {
                     .when(!key_state.is_empty(), |d| {
                         d.child(
                             div().text_size(px(11.))
-                                .text_color(if key_state == "ok" { theme::accent() } else { theme::danger() })
+                                .text_color(if key_state == "ok" { theme::accent_text() } else { theme::danger() })
                                 .child(if key_state == "ok" { "✓ 文件存在" } else { "✗ 文件不存在" }),
                         )
                     }),
@@ -2534,8 +2895,9 @@ impl ConfigUi {
             .child(
                 div().flex().gap_3()
                     .child(
-                        div().w(px(320.)).flex().flex_col().gap_1().p_2().rounded_md().bg(theme::bg_base())
-                            .child(div().text_size(px(12.)).text_color(theme::fg_main()).child("已保存连接"))
+                        div().w(px(320.)).flex().flex_col().gap_1().p_3().rounded(px(18.)).bg(theme::bg_soft())
+                            .border_1().border_color(theme::border())
+                            .child(div().text_size(px(12.)).font_weight(gpui::FontWeight::SEMIBOLD).text_color(theme::fg_main()).child("已保存连接"))
                             .child(list),
                     )
                     .child(editor),
@@ -2546,21 +2908,21 @@ impl ConfigUi {
             .child(self.render_setting_rows(9, cx))
     }
 
-    /// 统一行高（24px）的键位列表行渲染，供 uniform_list 按可视范围回调。
+    /// 统一行高（26px）的键位列表行渲染，供 uniform_list 按可视范围回调。
     fn render_key_row(&mut self, row: KeyRowKind, cx: &mut Context<Self>) -> AnyElement {
         match row {
             KeyRowKind::Custom(i) => {
                 let Some(b) = self.bindings.get(i).cloned() else {
-                    return div().h(px(24.)).w_full().into_any_element();
+                    return div().h(px(26.)).w_full().into_any_element();
                 };
                 let is_dup = self.bindings.iter().filter(|x| x.combo() == b.combo()).count() > 1;
                 let is_sel = self.selected_binding == Some(i);
                 let is_disable_row = b.is_disable();
                 let disp = action_display(&b);
                 let entity = cx.entity();
-                div().h(px(24.)).w_full().flex().items_center().gap_3().px_2().rounded_sm()
+                div().h(px(26.)).w_full().flex().items_center().gap_3().px_3().rounded_full()
                     .cursor_pointer()
-                    .when(is_sel, |d| d.bg(theme::bg_elevated()))
+                    .when(is_sel, |d| d.bg(theme::selected_row()))
                     .when(!is_sel, |d| d.bg(theme::bg_panel()))
                     .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
                         entity.update(app, |state: &mut ConfigUi, cx| state.select_binding(i, cx));
@@ -2588,7 +2950,7 @@ impl ConfigUi {
                     .get(j)
                     .map(|(m, k, a)| (m.to_string(), k.to_string(), *a))
                 else {
-                    return div().h(px(24.)).w_full().into_any_element();
+                    return div().h(px(26.)).w_full().into_any_element();
                 };
                 let combo = (keybinds::norm_mods(&dm), dk.to_lowercase());
                 let mut is_disabled = false;
@@ -2608,9 +2970,10 @@ impl ConfigUi {
                 let action_text =
                     if is_disabled { format!("{name_cn}（已禁用）") } else { name_cn };
                 let entity = cx.entity();
-                div().h(px(24.)).w_full().flex().items_center().gap_3().px_2().rounded_sm()
+                div().h(px(26.)).w_full().flex().items_center().gap_3().px_3().rounded_full()
                     .cursor_pointer()
-                    .when(is_sel, |d| d.bg(theme::bg_elevated()))
+                    .when(is_sel, |d| d.bg(theme::selected_row()))
+                    .when(!is_sel, |d| d.hover(|s| s.bg(theme::bg_soft())))
                     .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
                         entity.update(app, |state: &mut ConfigUi, cx| state.select_default(j, cx));
                     })
@@ -2626,7 +2989,7 @@ impl ConfigUi {
                             } else if is_sel {
                                 theme::fg_main()
                             } else if is_hit {
-                                theme::accent()
+                                theme::accent_text()
                             } else {
                                 theme::fg_dim()
                             })
@@ -2635,12 +2998,12 @@ impl ConfigUi {
                     .into_any_element()
             }
             KeyRowKind::Divider => div()
-                .h(px(24.)).w_full().flex().items_center()
+                .h(px(26.)).w_full().flex().items_center()
                 .text_size(px(11.)).text_color(theme::fg_dim())
                 .child("── 默认键位（可禁用；选中后用删除/恢复） ──")
                 .into_any_element(),
             KeyRowKind::EmptyHint => div()
-                .h(px(24.)).w_full().flex().items_center()
+                .h(px(26.)).w_full().flex().items_center()
                 .text_size(px(11.)).text_color(theme::fg_dim())
                 .child("尚无自定义键位：在下方选动作、录按键，保存时自动入列；也可点「应用绑定」立即生效。")
                 .into_any_element(),
@@ -2683,8 +3046,8 @@ impl ConfigUi {
         let no_action = self.edit_action.is_none() && self.custom_action.is_none();
         let delete_target = self.delete_target();
         let editor = div().flex().flex_col().gap_2()
-            .p_2().rounded_md()
-            .bg(theme::bg_panel())
+            .p_3().rounded(px(18.))
+            .bg(theme::bg_soft())
             .border_1().border_color(theme::border())
             .when(self.capture_mode, |d| {
                 d.on_key_down(cx.listener(|this, e: &KeyDownEvent, _w, cx| {
@@ -2703,9 +3066,9 @@ impl ConfigUi {
                     EDITABLE_ACTIONS.iter().enumerate().map(|(idx, (_, _, label))| {
                         let entity = cx.entity();
                         let is_sel = !self.custom_action.is_some() && self.edit_action == Some(idx);
-                        div().px_2().py_0p5().rounded_sm().cursor_pointer().text_size(px(11.))
-                            .when(is_sel, |d| d.bg(theme::accent_dim()).text_color(theme::fg_main()))
-                            .when(!is_sel, |d| d.bg(theme::bg_elevated()).text_color(theme::fg_dim()))
+                        div().px_2().py_0p5().rounded_full().cursor_pointer().text_size(px(11.))
+                            .when(is_sel, |d| d.bg(theme::accent()).text_color(theme::velvet_ink()).font_weight(gpui::FontWeight::SEMIBOLD))
+                            .when(!is_sel, |d| d.bg(theme::bg_panel()).text_color(theme::fg_dim()).border_1().border_color(theme::border()).hover(|s| s.bg(theme::bg_elevated())))
                             .child(*label)
                             .on_mouse_down(MouseButton::Left, move |_: &MouseDownEvent, _: &mut Window, app: &mut App| {
                                 entity.update(app, |state: &mut ConfigUi, cx| state.select_action_tag(idx, cx));
@@ -2728,9 +3091,11 @@ impl ConfigUi {
                     .child(lbl("键名"))
                     .child(self.input(&self.edit_key_input))
                     .child(
-                        div().px_2().py_1().rounded_sm().cursor_pointer()
-                            .bg(if self.capture_mode { theme::accent_dim() } else { theme::bg_elevated() })
-                            .text_size(px(12.)).text_color(theme::fg_main())
+                        div().px_3().py_1().rounded_full().cursor_pointer()
+                            .bg(if self.capture_mode { theme::accent() } else { theme::bg_elevated() })
+                            .border_1().border_color(if self.capture_mode { theme::accent_hover() } else { theme::border() })
+                            .text_size(px(12.))
+                            .text_color(if self.capture_mode { theme::velvet_ink() } else { theme::fg_main() })
                             .child(capture_label)
                             // 未选动作时禁用：不挂点击事件，按钮点不动
                             .when(!no_action, |d| {
@@ -2765,8 +3130,9 @@ impl ConfigUi {
                             _ => "删除绑定",
                         };
                         d.child(
-                            div().px_2().py_1().rounded_sm().cursor_pointer()
+                            div().px_3().py_1().rounded_full().cursor_pointer()
                                 .bg(theme::bg_elevated())
+                                .border_1().border_color(theme::border())
                                 .text_size(px(12.)).text_color(theme::fg_main())
                                 .child(label)
                                 .on_mouse_down(MouseButton::Left, cx.listener(|this, _: &MouseDownEvent, _, cx| this.delete_binding(cx))),
@@ -2817,9 +3183,11 @@ fn setting_kind_needs_input(kind: Kind) -> bool {
 }
 
 fn btn(text: &str, listener: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static) -> impl IntoElement {
-    div().px_2().py_1().rounded_sm().cursor_pointer()
+    div().px_3().py_1().rounded_full().cursor_pointer()
         .bg(theme::bg_elevated())
+        .border_1().border_color(theme::border())
         .text_size(px(12.)).text_color(theme::fg_main())
+        .hover(|s| s.bg(theme::silk_cream()))
         .child(text.to_string())
         .on_mouse_down(MouseButton::Left, move |e, w, app| listener(e, w, app))
 }
@@ -2832,7 +3200,7 @@ fn arrow_btn(
     listener: impl Fn(&MouseDownEvent, &mut Window, &mut gpui::App) + 'static,
 ) -> impl IntoElement {
     div().w(px(20.)).h(px(20.)).flex().items_center().justify_center()
-        .rounded_sm()
+        .rounded_full()
         .text_size(px(12.))
         .text_color(if enabled { theme::fg_main() } else { theme::fg_dim() })
         .when(enabled, |d| d.cursor_pointer().bg(theme::bg_elevated()))
@@ -2997,10 +3365,10 @@ impl Render for ConfigUi {
                 d.child(
                     div()
                         .w_full()
-                        .px_3()
-                        .py_1()
-                        .bg(gpui::rgb(0x5c2a2a))
-                        .text_color(theme::fg_main())
+                        .px(px(24.))
+                        .py_2()
+                        .bg(theme::danger())
+                        .text_color(theme::silk_cream())
                         .text_size(px(12.))
                         .child(self.error.clone().unwrap_or_default()),
                 )

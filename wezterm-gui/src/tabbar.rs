@@ -14,13 +14,14 @@ use termwiz_funcs::{format_as_escapes, FormatColor, FormatItem};
 use wezterm_term::{Line, Progress};
 use window::{IntegratedTitleButton, IntegratedTitleButtonAlignment, IntegratedTitleButtonStyle};
 
-/// 三个标签栏按钮（+/齿轮/复制）图标的默认蓝色、hover 蓝与复制成功反馈绿，
+/// 三个标签栏按钮（+/齿轮/复制）图标的默认蓝色、hover 蓝与复制成功反馈色，
 /// 以及 SFTP 按钮不可用（非 SSH 标签）时的灰色，
-/// 与 fancy 标签栏（fancy_tab_bar.rs 的 button_colors）保持一致
-pub const BUTTON_ICON_BLUE: (u8, u8, u8) = (0x2f, 0x81, 0xf7);
-pub const BUTTON_ICON_BLUE_HOVER: (u8, u8, u8) = (0x5a, 0x9d, 0xf9);
-pub const BUTTON_ICON_GREEN: (u8, u8, u8) = (0x3f, 0xb9, 0x50);
-pub const BUTTON_ICON_DIM: (u8, u8, u8) = (0x5d, 0x66, 0x73);
+/// 与 fancy 标签栏（fancy_tab_bar.rs 的 button_colors）保持一致。
+/// 取自 Orca Silk 的 Display Blue / Fan Aqua 派生色。
+pub const BUTTON_ICON_BLUE: (u8, u8, u8) = (0x6f, 0xa6, 0xd2);
+pub const BUTTON_ICON_BLUE_HOVER: (u8, u8, u8) = (0x96, 0xc4, 0xe4);
+pub const BUTTON_ICON_GREEN: (u8, u8, u8) = (0x62, 0xc5, 0xbe);
+pub const BUTTON_ICON_DIM: (u8, u8, u8) = (0x8a, 0x80, 0x7a);
 
 /// 按钮 icon cell 的属性：指定前景色 + 标签栏背景色
 fn button_icon_attrs(fg: (u8, u8, u8), bg: config::RgbaColor) -> CellAttributes {

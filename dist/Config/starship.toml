@@ -28,19 +28,22 @@ $time\
 [](fg:color_bg1) \
 $character"""
 
-palette = 'gruvbox_dark'
+palette = 'orca_silk'
 
-[palettes.gruvbox_dark]
-color_fg0 = '#fbf1c7'
-color_bg1 = '#3c3836'
-color_bg3 = '#665c54'
-color_blue = '#458588'
-color_aqua = '#689d6a'
-color_green = '#98971a'
-color_orange = '#d65d0e'
-color_purple = '#b16286'
-color_red = '#cc241d'
-color_yellow = '#d79921'
+[palettes.orca_silk]
+# Orca Silk：Silk Cream / Fan Aqua / Display Blue / Vermilion / Velvet Ink
+# 浅色段（奶油、水青）用深墨字，深色段（蓝、丝绒墨）用奶油字。
+color_fg0 = '#EBD9B6'      # Silk Cream：深色段文字
+color_ink = '#2D2B32'      # 深丝绒墨：浅色段文字
+color_bg1 = '#48444B'      # Velvet Ink：时间 / 收尾
+color_bg3 = '#5D5763'      # Velvet Ink 提亮：docker / conda
+color_blue = '#467EA7'     # Display Blue：语言段
+color_aqua = '#62C5BE'     # Fan Aqua：git / 成功
+color_green = '#62C5BE'    # Fan Aqua：成功符号
+color_orange = '#467EA7'   # Display Blue：系统与用户名
+color_purple = '#467EA7'   # Display Blue：替换模式
+color_red = '#DD694E'      # Vermilion：错误符号
+color_yellow = '#EBD9B6'   # Silk Cream：目录段
 
 [os]
 disabled = false
@@ -78,7 +81,7 @@ style_root = "bg:color_orange fg:color_fg0"
 format = '[$user ]($style)'
 
 [directory]
-style = "fg:color_fg0 bg:color_yellow"
+style = "fg:color_ink bg:color_yellow"
 format = "[ $path ]($style)"
 truncation_length = 3
 truncation_symbol = "…/"
@@ -93,11 +96,11 @@ truncation_symbol = "…/"
 [git_branch]
 symbol = ""
 style = "bg:color_aqua"
-format = '[](fg:color_yellow bg:color_aqua)[ $symbol $branch ](fg:color_fg0 bg:color_aqua)'
+format = '[](fg:color_yellow bg:color_aqua)[ $symbol $branch ](fg:color_ink bg:color_aqua)'
 
 [git_status]
 style = "bg:color_aqua"
-format = '[[($all_status$ahead_behind )](fg:color_fg0 bg:color_aqua)]($style)'
+format = '[[($all_status$ahead_behind )](fg:color_ink bg:color_aqua)]($style)'
 
 [c]
 symbol = "󰙲 "
@@ -152,12 +155,12 @@ format = '[](fg:color_blue bg:color_blue)[ $symbol($version) ](fg:color_fg0 b
 [docker_context]
 symbol = ""
 style = "bg:color_bg3"
-format = '[](fg:color_bg3 bg:color_bg3)[ $symbol($context) ](fg:#83a598 bg:color_bg3)'
+format = '[](fg:color_bg3 bg:color_bg3)[ $symbol($context) ](fg:color_aqua bg:color_bg3)'
 
 [conda]
 symbol = " "
 style = "bg:color_bg3"
-format = '[](fg:color_bg3 bg:color_bg3)[ $symbol($environment) ](fg:#83a598 bg:color_bg3)'
+format = '[](fg:color_bg3 bg:color_bg3)[ $symbol($environment) ](fg:color_aqua bg:color_bg3)'
 
 [time]
 disabled = false

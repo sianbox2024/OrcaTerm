@@ -304,9 +304,9 @@ const TAB_TITLE_HEAD_LUA: &str = "wezterm.on('format-tab-title', function(tab, t
 /// 发射 format-tab-title 回调。
 /// colored=true:「标签页按颜色区分」开——直接使用 config crate 的
 /// FORMAT_TAB_TITLE_COLORED_LUA(与首启默认模板同一事实源,避免两处漂移):
-/// 激活 tab 按内部 id 从 ANSI 亮色六色循环取底色(随当前配色方案解析,
-/// 换主题颜色自动跟随;tab_id 终生不变,同一 tab 颜色稳定),黑字保证可读;
-/// 非激活 tab 保持原有样式,一眼定位当前页。
+/// 激活 tab 按内部 id 从 Orca Silk 五色（奶油 / 水青 / 展示蓝 / 朱砂橘 /
+/// 丝绒墨）循环取底色与对应前景色（tab_id 终生不变,同一 tab 颜色稳定;
+/// 不依赖当前配色方案的 ANSI 槽位）;非激活 tab 保持原有样式,一眼定位当前页。
 /// colored=false:普通版(带关闭标记),标题原样(激活/非激活样式交给
 /// tab_bar 配色)。两个变体各带探测标记行,供 detect_tab_colors 读回状态。
 pub fn emit_format_tab_title(colored: bool) -> String {
@@ -395,13 +395,16 @@ mod tests {
     }
 
     /// 「标签页按颜色区分」彩色版 Lua 必须经真实加载链路（FormatItem 拼写、
-    /// AnsiColor 取值、tab 字段名任何手误都会在这里炸），且探测标记只存在于
+    /// Color 取值、tab 字段名任何手误都会在这里炸），且探测标记只存在于
     /// 彩色版;伪设置项本身绝不能泄漏为 config.* 未知字段。
     #[test]
     fn tab_color_lua_loads_and_detects() {
         let colored = emit_format_tab_title(true);
         assert!(colored.contains("-- orca:tab-colors"), "{colored}");
-        assert!(colored.contains("AnsiColor"), "{colored}");
+        assert!(colored.contains("{ Background = { Color = c.bg } }"), "{colored}");
+        assert!(colored.contains("{ Foreground = { Color = c.fg } }"), "{colored}");
+        assert!(colored.contains("#EBD9B6"), "{colored}");
+        assert!(colored.contains("#62C5BE"), "{colored}");
         assert!(colored.contains("tab.is_active"), "{colored}");
         assert!(colored.contains("(管理员)"), "{colored}");
         assert!(colored.contains("终端"), "空标题兜底缺失 {colored}");

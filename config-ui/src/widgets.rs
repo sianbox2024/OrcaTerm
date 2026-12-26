@@ -9,11 +9,7 @@ use gpui::{Bounds, MouseDownEvent, Pixels, div, deferred, prelude::*, px, relati
 use crate::theme;
 
 #[cfg(windows)]
-use fontdb::{Database, Source};
-
-fn rgb_(v: u32) -> gpui::Rgba {
-    gpui::rgb(v)
-}
+use fontdb::Database;
 
 // 获取系统字体列表（Windows 使用 fontdb 扫描系统字体目录）
 fn system_font_families() -> &'static Vec<String> {
@@ -42,25 +38,38 @@ fn system_font_families() -> &'static Vec<String> {
 pub fn toggle(id: &'static str, value: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
-        .w(px(36.))
-        .h(px(20.))
+        .w(px(42.))
+        .h(px(24.))
         .rounded_full()
         .bg(if value {
             theme::accent_dim()
         } else {
-            rgb_(0x39424e)
+            theme::toggle_off()
+        })
+        .border_1()
+        .border_color(if value {
+            theme::accent_hover()
+        } else {
+            theme::border()
         })
         .p(px(2.))
         .flex()
+        .items_center()
         .when(value, |d| d.justify_end())
         .when(!value, |d| d.justify_start())
         .cursor_pointer()
         .hover(|s| s.opacity(0.85))
-        .child(div().size(px(16.)).rounded_full().bg(if value {
-            theme::accent()
-        } else {
-            theme::fg_dim()
-        }))
+        .child(
+            div()
+                .size(px(18.))
+                .rounded_full()
+                .shadow_sm()
+                .bg(if value {
+                    theme::silk_light()
+                } else {
+                    theme::silk_cream()
+                }),
+        )
 }
 
 // ---------- 数值滑块 ----------
@@ -90,21 +99,32 @@ pub fn slider(
             div()
                 .relative()
                 .flex_1()
-                .h(px(4.))
+                .h(px(6.))
                 .rounded_full()
-                .bg(rgb_(0x39424e))
+                .bg(theme::slider_track())
                 .child(canvas_store_bounds(bounds_cell.clone()))
                 .child(
                     div()
                         .absolute()
-                        .top(px(-6.))
-                        .left(relative(frac))
-                        .ml(px(-8.))
-                        .size(px(16.))
+                        .left(px(0.))
+                        .top(px(0.))
+                        .h_full()
+                        .w(relative(frac))
                         .rounded_full()
-                        .bg(theme::accent())
+                        .bg(theme::accent()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(-5.))
+                        .left(relative(frac))
+                        .ml(px(-9.))
+                        .size(px(18.))
+                        .rounded_full()
+                        .shadow_md()
+                        .bg(theme::display_blue())
                         .border_2()
-                        .border_color(theme::bg_base()),
+                        .border_color(theme::silk_light()),
                 ),
         )
 }
@@ -130,15 +150,20 @@ pub fn segment(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id.into())
-        .px_2()
+        .px_3()
         .py_1()
-        .rounded_sm()
+        .rounded_full()
         .text_size(px(12.))
         .cursor_pointer()
-        .text_color(if selected { theme::bg_base() } else { theme::fg_main() })
+        .text_color(if selected { theme::velvet_ink() } else { theme::fg_main() })
         .bg(if selected { theme::accent() } else { theme::bg_elevated() })
+        .when(selected, |d| {
+            d.font_weight(gpui::FontWeight::SEMIBOLD)
+                .border_color(theme::accent_hover())
+        })
         .border_1()
         .border_color(theme::border())
+        .when(!selected, |d| d.hover(|s| s.bg(theme::silk_cream())))
         .child(label.to_string())
 }
 
@@ -187,9 +212,9 @@ where
 
     // 折叠时的当前值按钮（同时是展开/收起的触发器）
     let current = div()
-        .px_2()
+        .px_3()
         .py_1()
-        .rounded_sm()
+        .rounded_full()
         .cursor_pointer()
         .flex()
         .items_center()
@@ -199,11 +224,12 @@ where
         .border_color(theme::border())
         .text_size(px(12.))
         .text_color(theme::fg_main())
+        .hover(|s| s.bg(theme::silk_cream()).border_color(theme::accent()))
         .child(selected_family.to_string())
         .child(
             div()
                 .text_size(px(9.))
-                .text_color(theme::fg_dim())
+                .text_color(theme::accent_text())
                 .child(if open { "▲" } else { "▼" }),
         )
         .on_mouse_down(gpui::MouseButton::Left, on_toggle);
@@ -212,27 +238,33 @@ where
     let list = div()
         .id("font-dropdown-list")
         .absolute()
-        .top(px(26.))
+        .top(px(36.))
         .left(px(0.))
-        .w(px(300.))
-        .max_h(px(300.))
+        .w(px(320.))
+        .max_h(px(320.))
         .overflow_y_scroll()
-        .rounded_sm()
-        .bg(theme::bg_panel())
+        .p_1()
+        .rounded(px(14.))
+        .bg(theme::input_bg())
         .border_1()
         .border_color(theme::border())
+        .shadow_lg()
         .text_size(px(12.))
         .children(families.iter().map(|fam| {
             let is_sel = fam == selected_family;
             let fam_str = fam.clone();
             let on_select = on_select.clone();
             div()
-                .px_2()
+                .px_3()
                 .py_1()
+                .rounded(px(8.))
                 .cursor_pointer()
-                .text_color(if is_sel { theme::accent() } else { theme::fg_main() })
-                .when(is_sel, |d| d.bg(theme::accent_dim()))
-                .hover(|s| s.bg(theme::bg_elevated()))
+                .text_color(if is_sel { theme::accent_text() } else { theme::fg_main() })
+                .when(is_sel, |d| {
+                    d.bg(theme::selected_row())
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                })
+                .hover(|s| s.bg(theme::bg_soft()))
                 .child(fam_str.clone())
                 .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                     on_select(&fam_str, window, cx)

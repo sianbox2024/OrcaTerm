@@ -8,6 +8,82 @@ pub use termwiz::color::{AnsiColor, ColorAttribute, RgbColor, SrgbaTuple};
 use wezterm_dynamic::{FromDynamic, ToDynamic};
 use wezterm_term::color::ColorPalette;
 
+/// OrcaTerm 随包内置的暖色方案名；新建配置默认选用它。
+pub const ORCA_SILK_SCHEME_NAME: &str = "Orca Silk";
+
+/// Orca Silk 内置配色：五种参考色（Silk Cream / Fan Aqua / Display Blue /
+/// Vermilion / Velvet Ink）及其派生色。
+///
+/// 该方案不写入生成的 `scheme_data.rs`，而是在 `build_default_schemes` 中
+/// 直接注入 `COLOR_SCHEMES`，因此终端配色选择器、`wezterm.color.get_builtin_schemes`
+/// 与配置界面都能发现它，也不会被 `sync-color-schemes` 覆盖。
+pub const ORCA_SILK_SCHEME_TOML: &str = r##"
+[colors]
+ansi = [
+    "#2D2B32",
+    "#DD694E",
+    "#62C5BE",
+    "#E8C97A",
+    "#6FA6D2",
+    "#B98BA8",
+    "#62C5BE",
+    "#EBD9B6",
+]
+background = "#2D2B32"
+brights = [
+    "#77707C",
+    "#F29279",
+    "#8ADDD6",
+    "#F3E0AF",
+    "#96C4E4",
+    "#D6B0C8",
+    "#B1ECE7",
+    "#FFF4DC",
+]
+compose_cursor = "#DD694E"
+cursor_bg = "#62C5BE"
+cursor_border = "#62C5BE"
+cursor_fg = "#2D2B32"
+foreground = "#EBD9B6"
+scrollbar_thumb = "#6F6874"
+selection_bg = "#62C5BE"
+selection_fg = "#2D2B32"
+split = "#EBD9B6"
+visual_bell = "#DD694E"
+
+[colors.indexed]
+
+[colors.tab_bar]
+background = "#2D2B32"
+inactive_tab_edge = "#2D2B32"
+inactive_tab_edge_hover = "#467EA7"
+
+[colors.tab_bar.active_tab]
+bg_color = "#62C5BE"
+fg_color = "#2D2B32"
+
+[colors.tab_bar.inactive_tab]
+bg_color = "#48444B"
+fg_color = "#D8C7A6"
+
+[colors.tab_bar.inactive_tab_hover]
+bg_color = "#5D5763"
+fg_color = "#EBD9B6"
+
+[colors.tab_bar.new_tab]
+bg_color = "#48444B"
+fg_color = "#62C5BE"
+
+[colors.tab_bar.new_tab_hover]
+bg_color = "#62C5BE"
+fg_color = "#2D2B32"
+
+[metadata]
+aliases = []
+author = "OrcaTerm"
+name = "Orca Silk"
+"##;
+
 #[derive(Debug, Copy, Clone, FromDynamic, ToDynamic)]
 pub struct HsbTransform {
     #[dynamic(default = "default_one_point_oh")]
@@ -480,36 +556,39 @@ impl TryFrom<String> for IntegratedTitleButtonColor {
 }
 
 fn default_background() -> RgbaColor {
-    (0x33, 0x33, 0x33).into()
+    // Orca Silk：Velvet Ink 的深色版本，与 ORCA_SILK_SCHEME_TOML 的标签栏底面一致。
+    RgbColor::new_8bpc(0x2D, 0x2B, 0x32).into()
 }
 
 fn default_inactive_tab_edge() -> RgbaColor {
-    RgbColor::new_8bpc(0x57, 0x57, 0x57).into()
+    RgbColor::new_8bpc(0x2D, 0x2B, 0x32).into()
 }
 
 fn default_inactive_tab_edge_hover() -> RgbaColor {
-    RgbColor::new_8bpc(0x36, 0x36, 0x36).into()
+    // Display Blue。
+    RgbColor::new_8bpc(0x46, 0x7E, 0xA7).into()
 }
 
 fn default_inactive_tab() -> TabBarColor {
     TabBarColor {
-        bg_color: (0x33, 0x33, 0x33).into(),
-        fg_color: (0x80, 0x80, 0x80).into(),
+        // Velvet Ink 底 + 柔化的 Silk Cream 文字。
+        bg_color: RgbColor::new_8bpc(0x48, 0x44, 0x4B).into(),
+        fg_color: RgbColor::new_8bpc(0xD8, 0xC7, 0xA6).into(),
         ..TabBarColor::default()
     }
 }
 fn default_inactive_tab_hover() -> TabBarColor {
     TabBarColor {
-        bg_color: (0x1f, 0x1f, 0x1f).into(),
-        fg_color: (0x90, 0x90, 0x90).into(),
-        italic: true,
+        bg_color: RgbColor::new_8bpc(0x5D, 0x57, 0x63).into(),
+        fg_color: RgbColor::new_8bpc(0xEB, 0xD9, 0xB6).into(),
         ..TabBarColor::default()
     }
 }
 fn default_active_tab() -> TabBarColor {
     TabBarColor {
-        bg_color: (0x00, 0x00, 0x00).into(),
-        fg_color: (0xc0, 0xc0, 0xc0).into(),
+        // Fan Aqua 底 + 深墨文字，与参考色卡的 Fan Aqua 卡片一致。
+        bg_color: RgbColor::new_8bpc(0x62, 0xC5, 0xBE).into(),
+        fg_color: RgbColor::new_8bpc(0x2D, 0x2B, 0x32).into(),
         ..TabBarColor::default()
     }
 }
@@ -640,43 +719,43 @@ impl Default for WindowFrameConfig {
 }
 
 fn default_inactive_titlebar_bg() -> RgbaColor {
-    RgbColor::new_8bpc(0x33, 0x33, 0x33).into()
+    RgbColor::new_8bpc(0x48, 0x44, 0x4B).into()
 }
 
 fn default_active_titlebar_bg() -> RgbaColor {
-    RgbColor::new_8bpc(0x33, 0x33, 0x33).into()
+    RgbColor::new_8bpc(0x2D, 0x2B, 0x32).into()
 }
 
 fn default_inactive_titlebar_fg() -> RgbaColor {
-    RgbColor::new_8bpc(0xcc, 0xcc, 0xcc).into()
+    RgbColor::new_8bpc(0xD8, 0xC7, 0xA6).into()
 }
 
 fn default_active_titlebar_fg() -> RgbaColor {
-    RgbColor::new_8bpc(0xff, 0xff, 0xff).into()
+    RgbColor::new_8bpc(0xEB, 0xD9, 0xB6).into()
 }
 
 fn default_inactive_titlebar_border_bottom() -> RgbaColor {
-    RgbColor::new_8bpc(0x2b, 0x20, 0x42).into()
+    RgbColor::new_8bpc(0x46, 0x7E, 0xA7).into()
 }
 
 fn default_active_titlebar_border_bottom() -> RgbaColor {
-    RgbColor::new_8bpc(0x2b, 0x20, 0x42).into()
+    RgbColor::new_8bpc(0x62, 0xC5, 0xBE).into()
 }
 
 fn default_button_hover_fg() -> RgbaColor {
-    RgbColor::new_8bpc(0xff, 0xff, 0xff).into()
+    RgbColor::new_8bpc(0x2D, 0x2B, 0x32).into()
 }
 
 fn default_button_fg() -> RgbaColor {
-    RgbColor::new_8bpc(0xcc, 0xcc, 0xcc).into()
+    RgbColor::new_8bpc(0xEB, 0xD9, 0xB6).into()
 }
 
 fn default_button_hover_bg() -> RgbaColor {
-    RgbColor::new_8bpc(0x1f, 0x1f, 0x1f).into()
+    RgbColor::new_8bpc(0x62, 0xC5, 0xBE).into()
 }
 
 fn default_button_bg() -> RgbaColor {
-    RgbColor::new_8bpc(0x33, 0x33, 0x33).into()
+    RgbColor::new_8bpc(0x48, 0x44, 0x4B).into()
 }
 
 #[derive(Debug, Default, Clone, Eq, PartialEq, FromDynamic, ToDynamic)]
@@ -770,6 +849,77 @@ impl ColorSchemeFile {
         std::fs::write(&path, text)
             .with_context(|| format!("writing toml to {}", path.as_ref().display()))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn orca_silk_scheme_uses_reference_palette() {
+    let scheme = ColorSchemeFile::from_toml_str(ORCA_SILK_SCHEME_TOML).unwrap();
+    let colors = scheme.colors;
+    assert_eq!(
+        colors.foreground.unwrap().to_rgb_string().to_ascii_uppercase(),
+        "#EBD9B6"
+    );
+    assert_eq!(
+        colors.background.unwrap().to_rgb_string().to_ascii_uppercase(),
+        "#2D2B32"
+    );
+    assert_eq!(
+        colors.cursor_bg.unwrap().to_rgb_string().to_ascii_uppercase(),
+        "#62C5BE"
+    );
+    let ansi = colors.ansi.unwrap();
+    assert_eq!(ansi[1].to_rgb_string().to_ascii_uppercase(), "#DD694E");
+    let tab_bar = colors.tab_bar.unwrap();
+    assert_eq!(
+        tab_bar.active_tab.unwrap().bg_color.to_rgb_string().to_ascii_uppercase(),
+        "#62C5BE"
+    );
+    assert_eq!(
+        tab_bar.inactive_tab.unwrap().bg_color.to_rgb_string().to_ascii_uppercase(),
+        "#48444B"
+    );
+}
+
+/// 即使当前配色方案没有自带 tab_bar（绝大多数第三方方案都没有），
+/// 标签栏和窗口按钮也必须回退到 Orca Silk，而不是旧的 #333 灰黑默认值。
+#[cfg(test)]
+#[test]
+fn default_tab_bar_and_window_frame_use_orca_silk() {
+    let tabs = TabBarColors::default();
+    assert_eq!(
+        tabs.background().to_rgb_string().to_ascii_uppercase(),
+        "#2D2B32"
+    );
+    assert_eq!(
+        tabs.active_tab().bg_color.to_rgb_string().to_ascii_uppercase(),
+        "#62C5BE"
+    );
+    assert_eq!(
+        tabs.active_tab().fg_color.to_rgb_string().to_ascii_uppercase(),
+        "#2D2B32"
+    );
+    assert_eq!(
+        tabs.inactive_tab().bg_color.to_rgb_string().to_ascii_uppercase(),
+        "#48444B"
+    );
+    assert_eq!(
+        tabs.inactive_tab_hover().bg_color.to_rgb_string().to_ascii_uppercase(),
+        "#5D5763"
+    );
+    let frame = WindowFrameConfig::default();
+    assert_eq!(
+        frame.active_titlebar_bg.to_rgb_string().to_ascii_uppercase(),
+        "#2D2B32"
+    );
+    assert_eq!(
+        frame.active_titlebar_fg.to_rgb_string().to_ascii_uppercase(),
+        "#EBD9B6"
+    );
+    assert_eq!(
+        frame.button_hover_bg.to_rgb_string().to_ascii_uppercase(),
+        "#62C5BE"
+    );
 }
 
 #[cfg(test)]

@@ -6,6 +6,8 @@
 //! 视觉上最有特点的正主，并附中文名与一句话特点。底层方案一个不删，搜索仍能
 //! 按原名找到全部别名，已有配置里的方案名也不会失效。
 
+use std::collections::HashMap;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SchemeInfo {
     /// 写入 `config.color_scheme` 的原始名称
@@ -32,6 +34,7 @@ pub struct CuratedScheme {
 /// 精选经典方案：一个家族只保留一个辨识度最高的版本。
 /// 名称必须精确存在于 config::COLOR_SCHEMES（测试会校验）。
 pub const CURATED_SCHEMES: &[CuratedScheme] = &[
+    CuratedScheme { name: "Orca Silk", label: "Orca Silk · 奶油水青", note: "OrcaTerm 主题：丝缎奶油、扇贝水青与丝绒墨" },
     CuratedScheme { name: "nord", label: "Nord · 北欧冷蓝", note: "低饱和冷蓝灰，长时间阅读最舒适" },
     CuratedScheme { name: "Dracula (Official)", label: "Dracula · 德古拉紫", note: "紫粉霓虹，官方配色的代表作" },
     CuratedScheme { name: "Tokyo Night", label: "Tokyo Night · 东京夜", note: "深蓝底 + 青紫点缀，现代感强" },
@@ -138,6 +141,27 @@ pub fn curated_schemes() -> Vec<SchemeInfo> {
         .collect()
 }
 
+/// 全部内置方案的展示目录：保留 `builtin_schemes` 的完整清单与排序，
+/// 仅把精选方案的中文名和说明覆盖到对应条目上。
+/// 这样「全部方案」视图和搜索结果里，经典方案仍然显示中文名与特点，
+/// 不会再退回英文原名；未被精选的方案一个不少。
+pub fn catalog_schemes() -> Vec<SchemeInfo> {
+    let curated: HashMap<&str, &CuratedScheme> = CURATED_SCHEMES
+        .iter()
+        .map(|scheme| (scheme.name, scheme))
+        .collect();
+    builtin_schemes()
+        .into_iter()
+        .map(|mut scheme| {
+            if let Some(entry) = curated.get(scheme.name.as_str()) {
+                scheme.display_name = entry.label.to_string();
+                scheme.note = entry.note.to_string();
+            }
+            scheme
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,5 +203,26 @@ mod tests {
             let fp = format!("{}{}{:?}{:?}", sc.background, sc.foreground, sc.ansi, sc.brights);
             assert!(palettes.insert(fp), "精选方案调色板重复：{}", sc.name);
         }
+    }
+
+    #[test]
+    fn catalog_keeps_every_builtin_and_enriches_curated_entries() {
+        let builtins = builtin_schemes();
+        let catalog = catalog_schemes();
+        assert_eq!(catalog.len(), builtins.len(), "全部方案目录不应丢失任何内置方案");
+        for curated in CURATED_SCHEMES {
+            let found = catalog
+                .iter()
+                .find(|scheme| scheme.name == curated.name)
+                .unwrap_or_else(|| panic!("缺少精选方案 {}", curated.name));
+            assert_eq!(found.display_name, curated.label);
+            assert_eq!(found.note, curated.note);
+        }
+        let silk = catalog
+            .iter()
+            .find(|scheme| scheme.name == "Orca Silk")
+            .expect("Orca Silk 应在全部方案目录中");
+        assert_eq!(silk.display_name, "Orca Silk · 奶油水青");
+        assert!(!silk.note.is_empty());
     }
 }

@@ -20,7 +20,7 @@ config.mouse_bindings = {
     end),
   },
 }
-config.color_scheme = 'Atlas (base16)'
+config.color_scheme = 'Orca Silk'
 config.keys = { { key='Enter', mods='ALT', action=wezterm.action.DisableDefaultAssignment }, { key='RightArrow', mods='ALT', action=wezterm.action.SplitHorizontal({domain='CurrentPaneDomain',elevate=false,set_environment_variables={}}) } }
 config.ssh_domains = {
   { name='Debian', remote_address='192.168.0.129', multiplexing='None', username='sb', ssh_option={ identityfile='D:\\Users\\Anran\\Documents\\Debian\\id_ed25519' }, default_prog={'sh','-c','cd ~/myprojects; exec $SHELL'}, sftp_command='D:\\Program Files (x86)\\WinSCP\\WinSCP.exe' },
@@ -48,11 +48,17 @@ wezterm.on('format-tab-title', function(tab, tabs, panes, config, hover, tab_max
   end
   -- orca:tab-colors
   if tab.is_active then
-    local hues = {'Red', 'Lime', 'Yellow', 'Blue', 'Fuchsia', 'Aqua'}
-    local bg = hues[(tab.tab_id % #hues) + 1]
+    local palette = {
+      { bg = '#EBD9B6', fg = '#2D2B32' },
+      { bg = '#62C5BE', fg = '#2D2B32' },
+      { bg = '#467EA7', fg = '#EBD9B6' },
+      { bg = '#DD694E', fg = '#2D2B32' },
+      { bg = '#48444B', fg = '#EBD9B6' },
+    }
+    local c = palette[(tab.tab_id % #palette) + 1]
     return {
-      { Background = { AnsiColor = bg } },
-      { Foreground = { AnsiColor = 'Black' } },
+      { Background = { Color = c.bg } },
+      { Foreground = { Color = c.fg } },
       { Text = ' ' .. title .. ' ' },
     }
   end

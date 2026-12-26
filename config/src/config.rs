@@ -1094,8 +1094,9 @@ config.mouse_bindings = {
     /// orca-term: format-tab-title「标签页按颜色区分」彩色回调的唯一事实源。
     /// 首启默认配置文件生成（%FORMAT_TAB_TITLE% 占位符）与配置界面发射
     /// （config-ui-core ssh::emit_format_tab_title(true)）共用，避免两处漂移。
-    /// 该功能默认开：激活 tab 按 tab_id 从 ANSI 亮色六色循环取底色，
-    /// 非激活 tab 保持原样式；空标题兜底防止 tab 只剩关闭按钮。
+    /// 该功能默认开：激活 tab 按 tab_id 从 Orca Silk 五色（奶油 / 水青 / 展示蓝 /
+    /// 朱砂橘 / 丝绒墨）循环取底色，并配对应可读前景色；非激活 tab 保持原样式；
+    /// 空标题兜底防止 tab 只剩关闭按钮。
     pub const FORMAT_TAB_TITLE_COLORED_LUA: &'static str = "\
 wezterm.on('format-tab-title', function(tab, tabs, panes, config, hover, tab_max_width)
   local title = tab.tab_title
@@ -1111,11 +1112,17 @@ wezterm.on('format-tab-title', function(tab, tabs, panes, config, hover, tab_max
   end
   -- orca:tab-colors
   if tab.is_active then
-    local hues = {'Red', 'Lime', 'Yellow', 'Blue', 'Fuchsia', 'Aqua'}
-    local bg = hues[(tab.tab_id % #hues) + 1]
+    local palette = {
+      { bg = '#EBD9B6', fg = '#2D2B32' },
+      { bg = '#62C5BE', fg = '#2D2B32' },
+      { bg = '#467EA7', fg = '#EBD9B6' },
+      { bg = '#DD694E', fg = '#2D2B32' },
+      { bg = '#48444B', fg = '#EBD9B6' },
+    }
+    local c = palette[(tab.tab_id % #palette) + 1]
     return {
-      { Background = { AnsiColor = bg } },
-      { Foreground = { AnsiColor = 'Black' } },
+      { Background = { Color = c.bg } },
+      { Foreground = { Color = c.fg } },
       { Text = ' ' .. title .. ' ' },
     }
   end
@@ -1142,7 +1149,7 @@ end
 config.default_prog = { %PWSH_ARGS% }
 
 -- 配色方案
-config.color_scheme = 'Aardvark Blue'
+config.color_scheme = 'Orca Silk'
 
 -- 右键智能复制/粘贴：有选中 -> 复制，无选中 -> 粘贴（只粘贴不回车）
 %SMART_RIGHT_CLICK%
